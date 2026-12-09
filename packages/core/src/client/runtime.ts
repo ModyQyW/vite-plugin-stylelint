@@ -59,10 +59,16 @@ const normalizeConfig = (
     overlayConfig === undefined
       ? {}
       : overlayConfig;
+  const position = cfg.position ?? "br";
   return {
-    position: cfg.position ?? "br",
+    // A JavaScript caller can pass a value the types do not allow.
+    // The bundle targets ES2020. `Object.hasOwn` is ES2022, so do not use it.
+    position: Object.keys(POSITION_STYLES).includes(position) ? position : "br",
     initialIsOpen: cfg.initialIsOpen ?? "error",
-    zIndex: cfg.zIndex ?? 99_998,
+    zIndex:
+      typeof cfg.zIndex === "number" && Number.isFinite(cfg.zIndex)
+        ? cfg.zIndex
+        : 99_998,
     theme: cfg.theme,
   };
 };
@@ -179,7 +185,10 @@ class VitePluginStylelintOverlay extends HTMLElement {
           background: var(--vite-plugin-stylelint-bg);
           color: var(--vite-plugin-stylelint-text);
           border-radius: var(--vite-plugin-stylelint-radius);
+          border: 0;
           cursor: pointer;
+          font-family: inherit;
+          text-align: left;
           user-select: none;
           font-size: 13px;
           line-height: 1;
@@ -261,14 +270,14 @@ class VitePluginStylelintOverlay extends HTMLElement {
           font-size: 13px;
         }
       </style>
-      <div class="badge" part="badge">
+      <button type="button" class="badge" part="badge" aria-controls="panel" aria-expanded="false">
         <span class="dot"></span>
         <span class="label">Stylelint</span>
-      </div>
-      <div class="panel" part="panel"></div>
+      </button>
+      <div class="panel" part="panel" id="panel"></div>
     `;
 
-    const badge = this.shadow.querySelector(".badge") as HTMLDivElement;
+    const badge = this.shadow.querySelector(".badge") as HTMLButtonElement;
     badge.addEventListener("click", () => this.toggle());
 
     this.isOpen = this.resolveOpenState();
@@ -276,7 +285,9 @@ class VitePluginStylelintOverlay extends HTMLElement {
   }
 
   private renderBody() {
-    const badge = this.shadow.querySelector(".badge") as HTMLDivElement | null;
+    const badge = this.shadow.querySelector(
+      ".badge",
+    ) as HTMLButtonElement | null;
     const panel = this.shadow.querySelector(".panel") as HTMLDivElement | null;
     if (!(badge && panel)) {
       return;
@@ -301,7 +312,10 @@ class VitePluginStylelintOverlay extends HTMLElement {
 
     const total = errors + warnings;
     // biome-ignore lint/suspicious/noUnnecessaryConditions: the rule treats a class field initialised to `false` as a constant.
-    panel.classList.toggle("open", this.isOpen && total > 0);
+    const expanded = this.isOpen && total > 0;
+    panel.classList.toggle("open", expanded);
+    // Screen readers read the panel state from the badge.
+    badge.setAttribute("aria-expanded", String(expanded));
 
     // biome-ignore lint/suspicious/noUnnecessaryConditions: the rule treats a class field initialised to `false` as a constant.
     if (!this.isOpen || total === 0 || !this.payload) {
