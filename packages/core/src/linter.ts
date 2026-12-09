@@ -57,9 +57,6 @@ export interface LinterAdapters {
   onOverlayPayload?: OverlayPayloadSink;
 }
 
-const getFilter = (options: StylelintPluginOptions): Filter =>
-  createFilter(options.include, options.exclude);
-
 // Any key NOT in PLUGIN_OPTION_KEYS is forwarded to stylelint.lint(). Real
 // stylelint options (cache, cacheLocation, fix, ...) stay in the spread.
 const getStylelintLinterOptions = (
@@ -271,7 +268,15 @@ export function createLinter(
   options: StylelintPluginOptions,
   adapters?: LinterAdapters,
 ): Linter {
-  const filter = getFilter(options);
+  const filter = createFilter(options.include, options.exclude);
+  // Stylelint writes fixes inside `lint()`, so filtering its results afterwards
+  // is too late. A negated glob keeps an excluded file out of the scan, the
+  // report and the fix. Stylelint resolves a relative pattern against its `cwd`,
+  // which defaults to `process.cwd()`, the base `createFilter` uses.
+  const fullScanFiles = [
+    ...[options.include].flat(),
+    ...[options.exclude].flat().map((pattern) => `!${pattern}`),
+  ];
   let stylelintInstance: StylelintInstance;
   let formatter: StylelintFormatter;
 
@@ -352,8 +357,8 @@ export function createLinter(
       if (!idList.some((id) => !shouldIgnoreModule(id, filter))) {
         return;
       }
-      return lintFiles(options.include, context);
+      return lintFiles(fullScanFiles, context);
     },
-    lintAll: async (context) => lintFiles(options.include, context),
+    lintAll: async (context) => lintFiles(fullScanFiles, context),
   };
 }

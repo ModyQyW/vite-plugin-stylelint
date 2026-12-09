@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizePath } from "@rollup/pluginutils";
@@ -55,5 +55,39 @@ describe("createLinter with the installed Stylelint", () => {
     const dir = await makeProject("a {\n  color: #fff;\n}\n");
 
     expect(await lintProject(dir)).toEqual([]);
+  });
+
+  it("does not report or fix a file that exclude matches", async () => {
+    // `#zzz` stays and is reported; `#FFFFFF` is fixable.
+    const css = "a {\n  color: #zzz;\n  background: #FFFFFF;\n}\n";
+    const dir = await makeProject(css);
+    const excluded = join(dir, "generated", "g.css");
+    await mkdir(join(dir, "generated"));
+    await writeFile(excluded, css);
+    const emitted: string[] = [];
+    const linter = createLinter(
+      getOptions({
+        include: [normalizePath(join(dir, "**/*.css"))],
+        exclude: [normalizePath(join(dir, "generated/**"))],
+        config: {
+          rules: {
+            "color-hex-length": "short",
+            "color-no-invalid-hex": true,
+          },
+        },
+        cwd: dir,
+        cache: false,
+        fix: true,
+      }),
+      { emit: ({ formattedText }) => emitted.push(formattedText) },
+    );
+
+    await linter.lintAll();
+
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toContain("a.css");
+    expect(emitted[0]).not.toContain("g.css");
+    expect(await readFile(join(dir, "a.css"), "utf8")).toContain("#FFF;");
+    expect(await readFile(excluded, "utf8")).toBe(css);
   });
 });
