@@ -283,4 +283,8 @@ export interface OverlayPayload {
   }>;
 }
 
+export type WorkerResponse =
+  | { type: "error"; message: string }
+  | { type: "overlay-payload"; payload: OverlayPayload | undefined };
+
 export type TextType = "error" | "warning" | "plugin";

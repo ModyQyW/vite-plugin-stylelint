@@ -17,6 +17,7 @@ import type {
   CustomOverlayOptions,
   OverlayPayload,
   StylelintPluginUserOptions,
+  WorkerResponse,
 } from "./types";
 import { getOptions } from "./utils";
 
@@ -149,6 +150,19 @@ export default function StylelintPlugin(
       console.log(formattedText);
     };
 
+  // Stylelint start failures must reach the terminal even when no lint runs yet.
+  const reportError = (error: unknown) => {
+    const normalized =
+      error instanceof Error ? error : new Error(String(error));
+    if (logger) {
+      logger.error(`[${PLUGIN_NAME}] ${normalized.message}`, {
+        error: normalized,
+      });
+    } else {
+      console.error(`[${PLUGIN_NAME}] ${normalized.message}`, normalized);
+    }
+  };
+
   const plugin: Vite.Plugin = {
     name: PLUGIN_NAME,
     apply(config, { command: applyCommand }) {
@@ -201,22 +215,18 @@ export default function StylelintPlugin(
           // (NO_COLOR / FORCE_COLOR) or a non-TTY/CI parent.
           env: getWorkerEnv(),
         });
-        // Receive structured overlay payloads from the worker and forward them
-        // to the browser via WebSocket. Routed through pushOverlay so worker
-        // payloads participate in the same grace-window/degrade/replay logic
-        // as the main-thread linter path. devServerRef is set in configureServer,
-        // which can run after the worker's buildStart; pushOverlay buffers into
-        // pendingPayload until a server is available + the runtime has pinged.
-        if (customOverlayEnabled) {
-          worker.on(
-            "message",
-            (msg: { type: string; payload?: OverlayPayload }) => {
-              if (msg.type === "overlay-payload" && devServerRef) {
-                pushOverlay(devServerRef, msg.payload);
-              }
-            },
-          );
-        }
+        worker.on("message", (message: WorkerResponse) => {
+          if (message.type === "error") {
+            reportError(new Error(message.message));
+            return;
+          }
+          // Route overlay payloads through pushOverlay so worker payloads get
+          // the same grace window, degrade and replay logic as the main thread.
+          if (message.type === "overlay-payload" && devServerRef) {
+            pushOverlay(devServerRef, message.payload);
+          }
+        });
+        worker.on("error", reportError);
         return;
       }
       // initialize linter
@@ -234,6 +244,7 @@ export default function StylelintPlugin(
               }
             }
           : undefined,
+        onError: reportError,
       });
       // lint on start if needed
       if (options.lintOnStart) {

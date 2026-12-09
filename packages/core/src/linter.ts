@@ -54,6 +54,11 @@ export type OverlayPayloadSink = (payload: OverlayPayload | undefined) => void;
 
 export interface LinterAdapters {
   emit?: EmitFn;
+  /**
+   * Sink for a Stylelint start failure. Without it, the rejection stays
+   * unhandled until the first lint and can stop the process.
+   */
+  onError?: (error: unknown) => void;
   onOverlayPayload?: OverlayPayloadSink;
 }
 
@@ -283,6 +288,15 @@ export function createLinter(
   // Eager initialization: triggered at construction, awaited before each lint.
   const ready = initializeStylelint(options).then((initialized) => {
     ({ stylelintInstance, formatter } = initialized);
+  });
+  // Handle the rejection from the start. `ready` stays rejected for the lints
+  // that await it, so the caller still gets the error.
+  ready.catch((error) => {
+    if (adapters?.onError) {
+      adapters.onError(error);
+    } else {
+      console.error(error);
+    }
   });
 
   // Only allocated when an overlay sink is wired; otherwise overlay bookkeeping
