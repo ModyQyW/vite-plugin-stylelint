@@ -178,33 +178,42 @@ describe("filterResults", () => {
 });
 
 describe("buildOverlayPayload", () => {
-  it("maps warning severity from the post-filter textType", () => {
-    const linterResult = makeLinterResult(
-      [makeResult({ source: "/src/a.css", warnings: [warningWarning] })],
-      false,
-    );
-    const { results, textType } = filterResults(
-      linterResult,
+  it("keeps the severity of each message in a mixed batch", () => {
+    const results = [
+      makeResult({
+        source: "/src/a.css",
+        warnings: [errorWarning, warningWarning],
+      }),
+    ];
+    const payload = buildOverlayPayload(
+      results,
       baseOptions as StylelintPluginOptions,
     );
-    const payload = buildOverlayPayload(results, textType);
-    expect(textType).toBe("warning");
-    expect(payload.results[0].messages[0].severity).toBe("warning");
+    expect(
+      payload.results[0].messages.map((message) => message.severity),
+    ).toEqual(["error", "warning"]);
   });
 
-  it("reflects emitErrorAsWarning as 'warning' severity in the payload", () => {
-    const linterResult = makeLinterResult(
-      [makeResult({ source: "/src/a.css", warnings: [errorWarning] })],
-      true,
-    );
-    // filterResults derives the post-filter textType; buildOverlayPayload honors it.
-    const { results, textType } = filterResults(linterResult, {
+  it("maps emitErrorAsWarning to warning severity", () => {
+    const results = [
+      makeResult({ source: "/src/a.css", warnings: [errorWarning] }),
+    ];
+    const payload = buildOverlayPayload(results, {
       ...baseOptions,
       emitErrorAsWarning: true,
     } as StylelintPluginOptions);
-    const payload = buildOverlayPayload(results, textType);
-    expect(textType).toBe("warning");
     expect(payload.results[0].messages[0].severity).toBe("warning");
+  });
+
+  it("maps emitWarningAsError to error severity", () => {
+    const results = [
+      makeResult({ source: "/src/a.css", warnings: [warningWarning] }),
+    ];
+    const payload = buildOverlayPayload(results, {
+      ...baseOptions,
+      emitWarningAsError: true,
+    } as StylelintPluginOptions);
+    expect(payload.results[0].messages[0].severity).toBe("error");
   });
 
   it("preserves source as filePath, and rule/text/line/column on each message", () => {
@@ -215,15 +224,13 @@ describe("buildOverlayPayload", () => {
       column: 3,
       rule: "test/no-error",
     } as StylelintLinterResult["results"][number]["warnings"][number];
-    const linterResult = makeLinterResult(
-      [makeResult({ source: "/src/a.css", warnings: [customWarning] })],
-      true,
-    );
-    const { results, textType } = filterResults(
-      linterResult,
+    const results = [
+      makeResult({ source: "/src/a.css", warnings: [customWarning] }),
+    ];
+    const payload = buildOverlayPayload(
+      results,
       baseOptions as StylelintPluginOptions,
     );
-    const payload = buildOverlayPayload(results, textType);
     const [msg] = payload.results[0].messages;
     expect(msg).toMatchObject({
       line: 12,

@@ -208,9 +208,9 @@ const report = (
 /**
  * Build a structured overlay payload from filtered results.
  *
- * Severity follows the *post-filter* textType so `emitErrorAsWarning` /
- * `emitWarningAsError` are reflected in the overlay, matching the terminal
- * channel. Each result retains only the fields the runtime needs to render.
+ * Each message keeps its own severity, mapped through `emitErrorAsWarning` and
+ * `emitWarningAsError` so the overlay matches the terminal. Each result keeps
+ * only the fields the runtime renders.
  * Field mapping adapts Stylelint's shape to the wire-stable OverlayPayload:
  * `source` → `filePath`, `warning.rule` → `ruleId`, `warning.text` → `message`.
  *
@@ -218,19 +218,26 @@ const report = (
  */
 export const buildOverlayPayload = (
   results: StylelintLinterResult["results"],
-  textType: TextType,
-): OverlayPayload => ({
-  results: results.map((result) => ({
-    filePath: result.source ?? "",
-    messages: result.warnings.map((warning) => ({
-      line: warning.line,
-      column: warning.column,
-      severity: textType === "error" ? "error" : "warning",
-      ruleId: warning.rule,
-      message: warning.text,
+  options: StylelintPluginOptions,
+): OverlayPayload => {
+  const errorSeverity = options.emitErrorAsWarning ? "warning" : "error";
+  const warningSeverity = options.emitWarningAsError ? "error" : "warning";
+  return {
+    results: results.map((result) => ({
+      filePath: result.source ?? "",
+      messages: result.warnings.map((warning) => ({
+        line: warning.line,
+        column: warning.column,
+        severity:
+          warning.severity === STYLELINT_SEVERITY.ERROR
+            ? errorSeverity
+            : warningSeverity,
+        ruleId: warning.rule,
+        message: warning.text,
+      })),
     })),
-  })),
-});
+  };
+};
 
 /**
  * Accumulates per-file overlay payloads so the panel shows all current problems
@@ -309,7 +316,7 @@ export function createLinter(
     // Push structured payload to the overlay sink (serve+customOverlay / worker).
     if (overlayManager && adapters?.onOverlayPayload) {
       const payload = overlayManager.upsert(
-        buildOverlayPayload(results, textType),
+        buildOverlayPayload(results, options),
       );
       adapters.onOverlayPayload(payload);
     }
