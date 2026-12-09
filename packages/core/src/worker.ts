@@ -2,7 +2,11 @@ import { parentPort, workerData } from "node:worker_threads";
 import debugWrap from "debug";
 import { PLUGIN_NAME } from "./constants";
 import { createLinter, type OverlayPayloadSink } from "./linter";
-import type { StylelintPluginOptions, WorkerResponse } from "./types";
+import type {
+  StylelintPluginOptions,
+  WorkerRequest,
+  WorkerResponse,
+} from "./types";
 
 const debug = debugWrap(`${PLUGIN_NAME}:worker`);
 
@@ -35,18 +39,27 @@ const onOverlayPayload: OverlayPayloadSink | undefined = options.customOverlay
 // Worker emits to stdout only — no Vite PluginContext available here.
 const linter = createLinter(options, { onOverlayPayload, onError: postError });
 
-// this file needs to be compiled into cjs, which doesn't support top-level await.
-// lint/lintAll internally await their own ready promise, so we fire and forget here.
-// Each call gets a `.catch` because a rejected `ready` (e.g. Stylelint missing)
-// would otherwise become an unhandled rejection and silently kill the worker.
+// Lint jobs run one at a time. The main thread sends a flush message in
+// `buildEnd` and stops the worker only after the reply, so no result is lost.
+let queue = Promise.resolve();
+const enqueue = (task: () => Promise<void>) => {
+  queue = queue.then(task).catch(postError);
+};
+
 debug("==== worker start ====");
 if (options.lintOnStart) {
   debug("Lint on start");
-  linter.lintAll().catch(postError);
+  enqueue(() => linter.lintAll());
 }
 
-parentPort?.on("message", (id: string) => {
-  debug("==== message event ====");
-  debug(`id: ${id}`);
-  linter.lint(id).catch(postError);
+parentPort?.on("message", (message: WorkerRequest) => {
+  if (message.type === "flush") {
+    queue.then(() =>
+      parentPort?.postMessage({ type: "flushed" } satisfies WorkerResponse),
+    );
+    return;
+  }
+  const { id } = message;
+  debug(`lint ${id}`);
+  enqueue(() => linter.lint(id));
 });

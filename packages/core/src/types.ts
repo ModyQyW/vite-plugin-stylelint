@@ -283,8 +283,11 @@ export interface OverlayPayload {
   }>;
 }
 
+export type WorkerRequest = { type: "flush" } | { type: "lint"; id: string };
+
 export type WorkerResponse =
   | { type: "error"; message: string }
+  | { type: "flushed" }
   | { type: "overlay-payload"; payload: OverlayPayload | undefined };
 
 export type TextType = "error" | "warning" | "plugin";

@@ -17,6 +17,7 @@ import type {
   CustomOverlayOptions,
   OverlayPayload,
   StylelintPluginUserOptions,
+  WorkerRequest,
   WorkerResponse,
 } from "./types";
 import { getOptions } from "./utils";
@@ -72,13 +73,43 @@ const getWorkerEnv = () => {
   return { ...process.env };
 };
 
+// How long `buildEnd` waits for the worker to finish its lint queue. A lint or a
+// formatter that never settles must not stop the build from closing.
+const WORKER_FLUSH_TIMEOUT_MS = 120_000;
+
+// `buildEnd` must not stop the worker while it still runs lint jobs, or their
+// results are lost. Send a flush message, wait for the reply, then stop it.
+// Resolves `false` when the wait reaches `WORKER_FLUSH_TIMEOUT_MS`.
+// `Promise.withResolvers` needs Node 22; the published package still supports Node 18.
+const flushWorker = (target: Worker) =>
+  new Promise<boolean>((finish) => {
+    const settle = (flushed: boolean) => {
+      clearTimeout(timer);
+      target.off("message", onMessage);
+      target.off("error", onStop);
+      target.off("exit", onStop);
+      finish(flushed);
+    };
+    const onStop = () => settle(true);
+    const onMessage = (message: WorkerResponse) => {
+      if (message.type === "flushed") {
+        settle(true);
+      }
+    };
+    const timer = setTimeout(() => settle(false), WORKER_FLUSH_TIMEOUT_MS);
+    target.on("message", onMessage);
+    target.once("error", onStop);
+    target.once("exit", onStop);
+    target.postMessage({ type: "flush" } satisfies WorkerRequest);
+  });
+
 export default function StylelintPlugin(
   userOptions: StylelintPluginUserOptions = {},
 ): Vite.Plugin {
   const options = getOptions(userOptions);
   const customOverlayEnabled = options.customOverlay !== false;
 
-  let worker: Worker;
+  let worker: Worker | undefined;
   let linter: Linter;
   // Vite logger captured in configResolved; reused by the worker path's emit.
   let logger: Vite.Logger | undefined;
@@ -304,9 +335,12 @@ export default function StylelintPlugin(
       const ids = [id, ...watchIds];
       debug(`ids: ${ids}`);
       // worker
-      if (worker) {
+      if (options.lintInWorker) {
         for (const watchedId of ids) {
-          worker.postMessage(watchedId);
+          worker?.postMessage({
+            type: "lint",
+            id: watchedId,
+          } satisfies WorkerRequest);
         }
         return;
       }
@@ -315,8 +349,23 @@ export default function StylelintPlugin(
     },
     async buildEnd() {
       debug("==== buildEnd hook ====");
-      if (worker) {
-        await worker.terminate();
+      const currentWorker = worker;
+      if (currentWorker) {
+        try {
+          if (
+            currentWorker.threadId !== -1 &&
+            !(await flushWorker(currentWorker))
+          ) {
+            logger?.warn(
+              `[${PLUGIN_NAME}] the lint worker did not finish within ${WORKER_FLUSH_TIMEOUT_MS / 1000} s. ` +
+                "The plugin stopped it. Some lint results can be missing.",
+            );
+          }
+        } finally {
+          // Clear the reference so the next watch build starts a fresh worker.
+          await currentWorker.terminate();
+          worker = undefined;
+        }
       }
     },
   };

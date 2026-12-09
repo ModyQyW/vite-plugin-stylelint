@@ -1,10 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { normalizePath } from "@rollup/pluginutils";
-import { createLogger, createServer } from "vite";
+import { build, createLogger, createServer } from "vite";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type StylelintPluginFactory from "./index";
 
@@ -55,6 +62,77 @@ afterEach(async () => {
     createdDirs.map((dir) => rm(dir, { force: true, recursive: true })),
   );
   createdDirs.length = 0;
+});
+
+describe("worker", () => {
+  it("finishes its lint jobs before the build ends", async () => {
+    const dir = await makeProject({
+      "src/main.js": 'import "./a.css";\n',
+      "src/a.css": "a {\n  color: #FFFFFF;\n}\n",
+    });
+    await build({
+      build: {
+        rolldownOptions: { input: path.join(dir, "src/main.js") },
+        write: false,
+      },
+      configFile: false,
+      logLevel: "silent",
+      plugins: [
+        StylelintPlugin({
+          build: true,
+          cache: false,
+          config: { rules: { "color-hex-length": "short" } },
+          cwd: dir,
+          fix: true,
+          include: srcPattern(dir),
+          lintInWorker: true,
+          test: true,
+        }),
+      ],
+      root: dir,
+    });
+
+    // No wait: `buildEnd` stops the worker only after its queue drains, so the
+    // fix is on disk when `build` returns.
+    expect(await readFile(path.join(dir, "src/a.css"), "utf8")).toBe(
+      "a {\n  color: #FFF;\n}\n",
+    );
+  });
+
+  it("reports a Stylelint start failure through the logger once", async () => {
+    const dir = await makeProject({
+      "src/main.js": 'import "./a.css";\nimport "./b.css";\n',
+      "src/a.css": "a {}\n",
+      "src/b.css": "b {}\n",
+    });
+    const logger = createLogger("silent");
+    const errors = vi.spyOn(logger, "error");
+    await build({
+      build: {
+        rolldownOptions: { input: path.join(dir, "src/main.js") },
+        write: false,
+      },
+      configFile: false,
+      customLogger: logger,
+      plugins: [
+        StylelintPlugin({
+          build: true,
+          include: srcPattern(dir),
+          lintInWorker: true,
+          stylelintPath: path.join(dir, "missing-stylelint.mjs"),
+          test: true,
+        }),
+      ],
+      root: dir,
+    });
+
+    // The start failure rejects every lint with the same error. Report it once.
+    expect(
+      errors.mock.calls.filter(([message]) =>
+        String(message).includes("Failed to initialize Stylelint"),
+      ),
+    ).toHaveLength(1);
+  });
 });
 
 describe("main thread", () => {
