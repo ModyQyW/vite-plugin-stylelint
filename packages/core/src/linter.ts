@@ -26,6 +26,8 @@ import type {
 // `lint` accepts a single id or a batch (the main-thread adapter batches the
 // transform id together with its watch files); the worker always sends one id.
 export interface Linter {
+  /** Drop the shared full-project scan when a matching file changes. */
+  invalidate: (id: string) => void;
   lint: (
     ids: string | string[],
     context?: Vite.Rolldown.PluginContext,
@@ -349,14 +351,27 @@ export function createLinter(
     );
   };
 
+  // With `lintDirtyOnly` off, every transform needs the same full-project scan.
+  // Run it once per build and share it until a matching file changes.
+  let lintAllPromise: Promise<void> | undefined;
+  const lintAll = (context?: Vite.Rolldown.PluginContext) => {
+    if (options.lintDirtyOnly) {
+      return lintFiles(fullScanFiles, context);
+    }
+    lintAllPromise ??= lintFiles(fullScanFiles, context);
+    return lintAllPromise;
+  };
+
   return {
+    invalidate: (id) => {
+      if (filter(id)) {
+        lintAllPromise = undefined;
+      }
+    },
     lint: async (ids, context) => {
       await ready;
       const idList = Array.isArray(ids) ? ids : [ids];
-      // Preserve the main-thread adapter's batch semantics: collect the
-      // non-ignored ids, then issue a single lintFiles pass over them. When
-      // lintDirtyOnly is off every pass already lints `include`, so batching
-      // avoids re-running the full lint once per watched file.
+      // Collect the non-ignored ids, then run one lintFiles pass over them.
       if (options.lintDirtyOnly) {
         const filePaths = idList
           .filter((id) => !shouldIgnoreModule(id, filter))
@@ -366,13 +381,13 @@ export function createLinter(
         }
         return lintFiles(filePaths, context);
       }
-      // lintDirtyOnly off: a single pass over `include` suffices, but only if at
-      // least one id survives the filter (matches the old "shouldIgnore" guard).
+      // lintDirtyOnly off: share the full-project scan, but only if at least
+      // one id survives the filter.
       if (!idList.some((id) => !shouldIgnoreModule(id, filter))) {
         return;
       }
-      return lintFiles(fullScanFiles, context);
+      return lintAll(context);
     },
-    lintAll: async (context) => lintFiles(fullScanFiles, context),
+    lintAll,
   };
 }

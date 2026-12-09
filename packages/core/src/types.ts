@@ -283,7 +283,9 @@ export interface OverlayPayload {
   }>;
 }
 
-export type WorkerRequest = { type: "flush" } | { type: "lint"; id: string };
+export type WorkerRequest =
+  | { type: "flush" }
+  | { type: "invalidate" | "lint"; id: string };
 
 export type WorkerResponse =
   | { type: "error"; message: string }

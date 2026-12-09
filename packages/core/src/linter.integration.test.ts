@@ -90,4 +90,33 @@ describe("createLinter with the installed Stylelint", () => {
     expect(await readFile(join(dir, "a.css"), "utf8")).toContain("#FFF;");
     expect(await readFile(excluded, "utf8")).toBe(css);
   });
+
+  it("reuses a full-project scan until a matching file changes", async () => {
+    const dir = await makeProject("a {\n  color: #zzz;\n}\n");
+    const emitted: string[] = [];
+    const linter = createLinter(
+      getOptions({
+        include: [normalizePath(join(dir, "**/*.css"))],
+        config: { rules: { "color-no-invalid-hex": true } },
+        cwd: dir,
+        cache: false,
+        lintDirtyOnly: false,
+      }),
+      { emit: ({ formattedText }) => emitted.push(formattedText) },
+    );
+
+    const id = normalizePath(join(dir, "a.css"));
+    await linter.lintAll();
+    await linter.lint(id);
+    await linter.lint(id);
+    expect(emitted).toEqual([expect.stringContaining("#zzz")]);
+
+    await writeFile(id, "a {\n  color: #yyy;\n}\n");
+    linter.invalidate(id);
+    await linter.lint(id);
+    expect(emitted).toEqual([
+      expect.stringContaining("#zzz"),
+      expect.stringContaining("#yyy"),
+    ]);
+  });
 });

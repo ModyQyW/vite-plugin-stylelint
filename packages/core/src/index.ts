@@ -214,6 +214,19 @@ export default function StylelintPlugin(
     },
     configureServer(server) {
       devServerRef = server;
+      // A matching file change must start a new full-project scan.
+      if (!options.lintDirtyOnly) {
+        server.watcher.on("all", (_event, file) => {
+          if (options.lintInWorker) {
+            worker?.postMessage({
+              type: "invalidate",
+              id: file,
+            } satisfies WorkerRequest);
+          } else {
+            linter?.invalidate(file);
+          }
+        });
+      }
       if (!customOverlayEnabled) {
         return;
       }

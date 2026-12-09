@@ -42,7 +42,7 @@ const linter = createLinter(options, { onOverlayPayload, onError: postError });
 // Lint jobs run one at a time. The main thread sends a flush message in
 // `buildEnd` and stops the worker only after the reply, so no result is lost.
 let queue = Promise.resolve();
-const enqueue = (task: () => Promise<void>) => {
+const enqueue = (task: () => void | Promise<void>) => {
   queue = queue.then(task).catch(postError);
 };
 
@@ -60,6 +60,10 @@ parentPort?.on("message", (message: WorkerRequest) => {
     return;
   }
   const { id } = message;
+  if (message.type === "invalidate") {
+    enqueue(() => linter.invalidate(id));
+    return;
+  }
   debug(`lint ${id}`);
   enqueue(() => linter.lint(id));
 });
