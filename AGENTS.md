@@ -33,9 +33,9 @@ pnpm -C examples/react-ts run build   # needs `pnpm build` first, see below
 
 | Module | Role |
 | --- | --- |
-| `packages/core/src/index.ts` | The Vite plugin object. Wires `apply`, `configResolved`, `configureServer`, `buildStart`, `resolveId`, `load`, `transformIndexHtml`, `transform`, `buildEnd`; owns the overlay handshake state and the worker instance. |
-| `packages/core/src/linter.ts` | The deep module. `createLinter(options, adapters)` returns `{ lint, lintAll }`; also exports `filterResults`, `buildOverlayPayload`, `OverlayManager`, `shouldIgnoreModule` for testing. Knows Stylelint plus the Vite plugin-context type; no Vite hooks. |
-| `packages/core/src/worker.ts` | Worker adapter, under 40 lines. Forwards `parentPort` messages to `linter.lint(id)` and overlay payloads back to the main thread. |
+| `packages/core/src/index.ts` | The Vite plugin object. Wires `apply`, `configResolved`, `configureServer`, `buildStart`, `resolveId`, `load`, `transformIndexHtml`, `transform`, `buildEnd` and `closeBundle`; owns the overlay handshake state and the worker instance. |
+| `packages/core/src/linter.ts` | The deep module. `createLinter(options, adapters)` returns `{ invalidate, lint, lintAll, remove }`; also exports `filterResults`, `buildOverlayPayload`, `OverlayManager`, `shouldIgnoreModule` for testing. Knows Stylelint plus the Vite plugin-context type; no Vite hooks. |
+| `packages/core/src/worker.ts` | Worker adapter, around 70 lines. Runs `lint`, `invalidate` and `remove` messages one at a time, answers `flush` after the queue drains, and posts overlay payloads and errors to the main thread. It sends a repeated error object one time. |
 | `packages/core/src/client/preamble.ts` | Builds the inline `<script>` that imports the runtime virtual module and calls `inject()`. |
 | `packages/core/src/client/runtime.ts` | Browser side of the custom overlay. Standalone ESM, Shadow DOM, zero imports at runtime. |
 | `packages/core/src/types.ts` | Public option types. JSDoc here is bilingual (English block, then Chinese) and is the source the docs site mirrors. |
@@ -57,15 +57,35 @@ pnpm -C examples/react-ts run build   # needs `pnpm build` first, see below
 
 Vite runs `transform` hooks concurrently. The linter takes the `PluginContext` as an argument on every `lint`/`lintAll` call; a captured closure would be overwritten between concurrent lints and emit to the wrong module. The worker omits it entirely and emits to stdout.
 
+### Patterns resolve against `process.cwd()`
+
+`createFilter` in the linter and `Vite.withFilter` both resolve a relative pattern against `process.cwd()`. Stylelint resolves the `files` of a full-project scan from its `cwd` option, which defaults to `process.cwd()`. The three agree, so `index.ts` passes `include` and `exclude` to `withFilter` without change.
+
+Do not change this base in a minor or patch release. A different base changes which files a user's patterns select.
+
+Stylelint writes fixes inside `lint()`, so filtering its results afterwards is too late. A full-project scan therefore passes every `exclude` pattern to Stylelint as a negated glob (`!pattern`), and an excluded file is neither reported nor rewritten.
+
 ### Custom overlay handshake
 
-Under `serve` with `customOverlay` on, `index.ts` injects the runtime via `transformIndexHtml`, then waits for a `vite:stylelint:runtime-loaded` ping over the Vite WebSocket before pushing `vite:stylelint:overlay` payloads. Payloads arriving before the ping are buffered in `pendingPayload` and replayed. No ping within `OVERLAY_DEGRADE_GRACE_MS` (2000 ms) means a DOM-less environment (mini-program, SSR, headless): warn once, stop pushing, keep printing to the terminal. In this mode `index.ts` passes an `emit` adapter that writes to `console.log`, so `report` never reaches `context.error`/`context.warn` — doing so would trigger the native overlay the custom one replaces.
+Under `serve` with `customOverlay` on, `index.ts` injects the runtime via `transformIndexHtml`, then waits for a `vite:stylelint:runtime-loaded` ping over the Vite WebSocket before pushing `vite:stylelint:overlay` payloads.
+
+Payloads that arrive before the ping, or before `configureServer` runs, are buffered in `pendingPayload` and replayed on the ping. Worker payloads take the same path, so the degrade warning also works in worker mode.
+
+The degrade timer starts when an HTML entry is served. No ping within `OVERLAY_DEGRADE_GRACE_MS` (2000 ms) means the runtime could not load (CSP, script error, DOM-less SSR). The plugin warns once and stops pushing; a later ping resumes pushes. `closeBundle` clears the timer. A server that never serves an HTML entry (mini-program) gets no warning and no overlay.
+
+In this mode `index.ts` passes an `emit` adapter that writes to `console.log`, so `report` never reaches `context.error`/`context.warn` — doing so would trigger the native overlay the custom one replaces.
 
 The WebSocket event names are inlined as string literals in `client/runtime.ts` (it must bundle without importing node-side modules) **and** exported from `constants.ts`. Change both or the handshake silently stops matching.
 
 ### `filterResults` mutates its input
 
 `filterResults(linterResult, options)` returns `{ results, textType }` with no I/O and no Stylelint instance, which is why it carries the emit-filter tests — but it does clear `linterResult.errored` when `emitError` is off, so the severity channel matches the filtered result. Do not treat it as pure, and do not reuse a `LinterResult` object across calls.
+
+### Worker lifecycle
+
+`buildEnd` waits for the worker to drain its lint queue before terminating it and clearing the reference. The wait is limited to 120 s; after that, `index.ts` warns. Each watch rebuild starts a fresh worker. With `lintDirtyOnly: false`, the linter shares one full-project scan per build, including a scan requested by `lintOnStart`. In dev, a matching file change invalidates the scan so the next matching transform scans again.
+
+A delete must also leave the custom overlay. An `unlink` or `unlinkDir` event calls `linter.remove`, which drops the entry of that file or directory and everything below it. In worker mode the plugin sends a `remove` message instead. A full scan replaces the overlay table, so a file that is no longer on disk loses its entry there too.
 
 ### Worker color
 
@@ -79,6 +99,6 @@ Stylelint lints `<style>` blocks, so `x.vue?type=style` / `y.svelte?type=style` 
 
 - **Lint.** Biome through `ultracite` (`biome.json` extends `ultracite/biome/core` and `ultracite/biome/react`, trailing commas everywhere). `biome.json` excludes `**/examples` and `**/.pi`. There is no git hook: CI runs `pnpm check` and `.vscode/settings.json` formats on save, nothing else enforces it locally.
 - **Comments and docs.** Public option JSDoc in `types.ts` and the guide pages in `docs/docs/*/guide/options.md` are mirrored in English and Chinese; change both in the same commit. File comments are English.
-- **Tests.** Vitest at the behavior boundary. `linter.test.ts` covers the pure-ish helpers with hand-built `LinterResult` fixtures. `linter.integration.test.ts` runs the installed Stylelint against a temp directory — extend it rather than mocking Stylelint's API shape, since it is what catches a Stylelint major breaking the plugin. Use `mkdtemp` + `tmpdir` and clean up in `afterEach`.
+- **Tests.** Vitest at the behavior boundary. `linter.test.ts` covers the pure-ish helpers with hand-built `LinterResult` fixtures. `linter.integration.test.ts` runs the installed Stylelint against a temp directory — extend it rather than mocking Stylelint's API shape, since it is what catches a Stylelint major breaking the plugin. `index.integration.test.ts` builds `dist` with `tsdown` in `beforeAll` and runs the plugin through Vite's `build` and `createServer` APIs, or calls its hooks directly. Use `mkdtemp` + `tmpdir` and clean up in `afterEach`.
 - **Docs site.** Rspress, content root `docs/docs/`, one directory per locale (`en`, `zh`). Nav and sidebar come from `_nav.json` and `_meta.json` in each locale directory, not from the config. `en` is the default locale so its routes carry no prefix; `zh` keeps `/zh/`. Page URLs are stable — `/guide/*` and `/zh/guide/*` — so keep file names when editing.
 - **Commits.** Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`). `pnpm release` runs lerna version on `main` after `preversion` (`fix`, `typecheck`, `test`).

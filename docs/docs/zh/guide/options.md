@@ -62,11 +62,12 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 要校验的文件。大多数项目不用改它。只有 `include` 和 `exclude` 范围重合时才需要调整。
 
-用默认设置时，插件只在 `transform` 钩子里调用 [stylelint.lint](https://stylelint.io/user-guide/node-api/)。它用这个选项值 [创建一个过滤器](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter)。过滤器决定是否调用 Stylelint，以及传什么参数。所以选项值要符合 [picomatch](https://github.com/micromatch/picomatch) 的写法。
+相对模式按 `process.cwd()` 解析。全项目扫描时，Stylelint 从它的 `cwd` 选项解析模式，`cwd` 默认就是 `process.cwd()`。
 
-开了 `lintOnStart` 时，插件还会在 `buildStart` 钩子里调用 [stylelint.lint](https://stylelint.io/user-guide/node-api/)。这时选项值原样传给 `files`。所以它还得是 Stylelint 认得的 glob。Stylelint 18 用 [tinyglobby](https://github.com/SuperchupuDev/tinyglobby) 解析 glob。
+- 插件用 `include` 和 `exclude` [创建一个过滤器](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) 来挑选模块。所以选项值要符合 [Picomatch 4](https://github.com/micromatch/picomatch) 的写法。
+- 全项目扫描时（开了 `lintOnStart`，或者关了 `lintDirtyOnly`），插件把选项值作为 `files` 传给 [stylelint.lint](https://stylelint.io/user-guide/node-api/)。所以它还得是 Stylelint 认得的 glob。Stylelint 18 用 [tinyglobby](https://github.com/SuperchupuDev/tinyglobby) 解析 glob。
 
-关了 `lintDirtyOnly` 时，插件每次调用 [stylelint.lint](https://stylelint.io/user-guide/node-api/) 都会传这个选项值。所以它同样得是 Stylelint 认得的 glob。Stylelint 18 用 [tinyglobby](https://github.com/SuperchupuDev/tinyglobby) 解析 glob。
+不要在模式开头写 `!`。过滤器不支持否定模式。要排除文件，请写进 `exclude`。
 
 ### `exclude`
 
@@ -77,9 +78,9 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 插件总是忽略虚拟模块。这里不用配置。
 
-用默认设置时，插件只在 `transform` 钩子里调用 [stylelint.lint](https://stylelint.io/user-guide/node-api/)。它用这个选项值 [创建一个过滤器](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter)。过滤器决定是否调用 Stylelint，以及传什么参数。所以选项值要符合 [picomatch](https://github.com/micromatch/picomatch) 的写法。
+相对模式按 `process.cwd()` 解析。选项值要符合 [Picomatch 4](https://github.com/micromatch/picomatch) 的写法。
 
-开了 `lintOnStart`，或者关了 `lintDirtyOnly` 时，这个选项值不生效。要排除这些文件，得改 `include` 值。
+全项目扫描时（开了 `lintOnStart`，或者关了 `lintDirtyOnly`），插件把每个模式加上 `!` 前缀传给 Stylelint。所以它还得是 Stylelint 认得的 glob。无论哪种模式，被这个选项值匹配到的文件既不会上报，也不会被修复。
 
 ### `stylelintPath`
 
@@ -104,6 +105,8 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 放到 worker 里校验，Vite 跑得更快。代价是构建不会因为 Stylelint 报错停下来，Vite 原生遮罩层也没了。终端照样打印错误。开 `lintInWorker` 时自定义遮罩层依然可用。
 
+构建收尾时会等 worker 跑完手头的校验任务再停掉它，最多等 120 秒。超过这个时间，插件会停掉 worker，并警告可能有结果缺失。
+
 [vite-plugin-checker](https://github.com/fi3ework/vite-plugin-checker) 解决的是同一个问题。挑一个顺手的就行。
 
 ### `customOverlay`
@@ -124,7 +127,9 @@ interface CustomOverlayOptions {
 
 原生遮罩层把 Stylelint 带 ANSI 颜色的 `string` 输出原样渲染。浏览器里颜色丢失，或者直接显示转义字符。自定义遮罩层原生渲染结构化结果。它还能配合 `lintInWorker` 使用，原生遮罩层做不到。
 
-环境里没有 DOM 入口时（小程序、SSR、无头测试），插件不注入运行时。它警告一次，之后只打到终端。
+环境里没有 DOM 入口时（小程序、SSR、无头测试），运行时不会加载，也就没有遮罩层。如果服务端返回了 HTML 入口，但运行时在宽限期内没有 ping，插件警告一次，之后只打到终端。
+
+面板跟随当前结果。文件不再报告问题后，面板移除该文件。文件被删除后，面板也移除它。
 
 - `false`：保留 Vite 原生遮罩层。配合 `lintInWorker` 时完全没有遮罩层。
 - `true`：使用自定义遮罩层，默认样式。
@@ -148,7 +153,7 @@ interface CustomOverlayOptions {
 
 在 `buildStart` 之外，只校验本次请求涉及的文件。被 `exclude` 匹配到的文件跳过。
 
-关掉这个选项时，插件改为按 `include` 和 `exclude` 的值判断要校验哪些文件。
+关掉这个选项时，插件每次构建只扫描一次全项目：`include` 匹配到的文件，减去 `exclude` 匹配到的文件。开发模式下，匹配的文件变化后，下一次匹配的 transform 会重新扫描。
 
 ### `emitError`
 

@@ -63,7 +63,7 @@ flowchart TD
 
   subgraph Linter["Linter 深模块（linter.ts）"]
     CreateLinter["createLinter(options)<br/>lint(ids, context) / lintAll(context)"]
-    LintFiles["lintFiles<br/>调度：<br/>lint → 过滤 → 检查 → report"]
+    LintFiles["lintFiles<br/>调度：<br/>lint（exclude 作为否定 glob）→ 过滤 → report"]
     FilterResults["filterResults<br/>纯数据：(linterResult, options) → { results, textType }"]
     Report["report<br/>format + emit（context.error / console.log）"]
     ShouldIgnore["shouldIgnoreModule<br/>虚拟模块 / filter / vue-svelte style 语义"]
@@ -86,8 +86,8 @@ flowchart TD
 
 | 模块        | 角色                                                                                                                                                    | 知晓的概念                 |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `index.ts`  | 主线程 adapter。持有 `worker` / `linter`，接 Vite 钩子（`apply`、`configResolved`、`configureServer`、`buildStart`、`resolveId`、`load`、`transformIndexHtml`、`transform`、`buildEnd`），把 transform 的 id 和它的 watch files 合成一批，并负责遮罩层握手。 | Vite 插件生命周期、worker 生命周期、遮罩层握手 |
-| `worker.ts` | worker adapter。把 `parentPort` 消息转发给 `linter.lint(id)`。不到 40 行。                                                                                | 只有 Node `worker_threads`   |
+| `index.ts`  | 主线程 adapter。持有 `worker` / `linter`，接 Vite 钩子（`apply`、`configResolved`、`configureServer`、`buildStart`、`resolveId`、`load`、`transformIndexHtml`、`transform`、`buildEnd`、`closeBundle`），把 transform 的 id 和它的 watch files 合成一批，并负责遮罩层握手。 | Vite 插件生命周期、worker 生命周期、遮罩层握手 |
+| `worker.ts` | worker adapter。串行处理 `lint`、`invalidate` 和 `remove` 消息，排空队列后回复 `flush`，并把遮罩数据和错误发回主线程。约 70 行。 | 只有 Node `worker_threads`   |
 | `linter.ts` | 深模块。包含 `createLinter`、`filterResults`（纯函数，导出供测试）、`OverlayManager`、`report`、`shouldIgnoreModule`（导出供测试）以及所有私有协作函数。   | 只有 Stylelint，不涉及 Vite / worker |
 | `utils.ts`  | `getOptions`，把用户选项归一化为默认值。                                                                                                                | 只有选项的形状             |
 | `client/`   | 自定义遮罩层的浏览器侧。`preamble.ts` 生成内联启动脚本，`runtime.ts` 打包成独立的 ESM（Shadow DOM，无 import），负责渲染面板并完成 WebSocket 握手。 | DOM、插件自己的 WebSocket 事件 |
@@ -96,6 +96,10 @@ flowchart TD
 
 - **`Linter` 是唯一知道怎么调度一次 lint 的地方。** Adapter 把外部世界（Vite 钩子、worker 消息）翻译成 `lint(ids)` / `lintAll()` 调用，自己绝不拼 `stylelint.lint(...)` 加 formatter。
 - **`context` 是 per-call 参数，不是闭包变量。** Vite 的 transform 钩子是并发执行的：共享的 context 会在并发 lint 之间被覆盖，emit 就会跑到别的模块的 `PluginContext` 上。主线程 adapter 在调用时传 `this`；worker 不传，只输出到 stdout。
+- **`adapters` 是两个 adapter 之间的接缝。** `createLinter(options, adapters)` 接受可选的 `emit`（写出格式化文本）、`onOverlayPayload`（发送结构化遮罩数据）和 `onError`（报告 Stylelint 启动失败）。
+- **`buildEnd` 等校验队列排空后才停止 worker。** 主线程等待 `flush` 回复，最多等 120 秒，超时会发出警告。之后终止 worker 并清除引用。下一轮 watch 构建会创建新 worker。
+- **同一轮构建共用一次全项目校验。** 关闭 `lintDirtyOnly` 后，后续 transform 共用首次扫描。开发模式下，匹配的文件发生变化后，下一次匹配的 transform 会重新扫描。全项目扫描会替换遮罩表，因此已经不在磁盘上的文件会失去自己的条目。
+- **被排除的文件不会交给 Stylelint。** Stylelint 在 `lint()` 内部写入修复，所以全项目扫描把每个 `exclude` 模式作为否定 glob 传入。被排除的文件既不会上报，也不会被改写。
 - **`filterResults` 只处理纯数据。** `(linterResult, options) → { results, textType }`，没有 I/O，也没有 stylelint 实例，emit 过滤和 textType 的判断靠它来测。它会改传入的对象：关掉 `emitError` 时会把 `linterResult.errored` 清成 `false`，让严重级别和过滤后的结果对得上。`report`（format + emit）保持私有，由 `createLinter` 和示例覆盖。
 - **worker 的颜色和主线程一致。** worker 的 stdout 是管道不是 TTY，picocolors 在模块加载时就会关掉颜色。`index.ts` 通过 `getWorkerEnv` 把主线程的颜色支持传过去，尊重用户显式设置的 `NO_COLOR` / `FORCE_COLOR`，只有父进程是 TTY 时才强制开颜色。
 - **`.vue` / `.svelte` 的 style 语义和 ESLint 插件相反。** Stylelint 校验的是 `<style>` 块，所以 `xxx.vue?type=style` / `yyy.svelte?type=style` 模块保留，不带 `?type=style` 的普通 `.vue` / `.svelte` 模块忽略。见 `shouldIgnoreModule`。
@@ -103,7 +107,11 @@ flowchart TD
 
 ### 自定义遮罩层
 
-`serve` 下开启 `customOverlay` 时，`index.ts` 通过 `transformIndexHtml` 注入运行时，等浏览器 ping 回 `vite:stylelint:runtime-loaded`，之后才把数据推到 `vite:stylelint:overlay`。ping 之前到达的数据先缓存。`OVERLAY_DEGRADE_GRACE_MS`（2 秒）内没收到 ping，就认为环境里没有 DOM（小程序、SSR、无头），警告一次然后不再推送。worker 模式下由 worker 通过 `parentPort` 把数据转给主线程，`index.ts` 走同一套握手。
+`serve` 下开启 `customOverlay` 时，`index.ts` 通过 `transformIndexHtml` 注入运行时，等浏览器 ping 回 `vite:stylelint:runtime-loaded`，之后才把数据推到 `vite:stylelint:overlay`。
+
+数据可能在 ping 之前到达，也可能在 `configureServer` 之前到达。这类数据先存在 `pendingPayload`，收到 ping 时插件补发。worker 模式下由 worker 通过 `parentPort` 把数据转给主线程，走同一条路径。
+
+返回 HTML 入口时启动降级计时。如果 `OVERLAY_DEGRADE_GRACE_MS`（2000 毫秒）内没有收到 ping，说明运行时加载失败。插件警告一次，并停止推送。之后收到 ping 时恢复推送。服务关闭时，`closeBundle` 清除计时器。
 
 ### 新增一个插件选项
 

@@ -39,7 +39,9 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
    *
    * The native overlay renders Stylelint's ANSI-colored `string` output verbatim. Color is lost in the browser, or the escape codes show through. The custom overlay renders structured results natively. It also works when `lintInWorker` is on, which the native overlay does not.
    *
-   * In an environment without a DOM entry (mini-programs, SSR, headless tests), the plugin does not inject the runtime. It warns once, then prints to the terminal only.
+   * In an environment without a DOM entry (mini-programs, SSR, headless tests), the runtime does not load, and no overlay appears. If the server returns an HTML entry and the runtime does not ping within the grace window, the plugin warns once. It then prints to the terminal only.
+   *
+   * The panel follows the current results. A file that no longer reports a problem leaves the panel. A deleted file also leaves the panel.
    *
    * - `false`: keep Vite's native overlay. With `lintInWorker` there is no overlay at all.
    * - `true`: use the custom overlay with default styling.
@@ -51,7 +53,9 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
    *
    * 原生遮罩层把 Stylelint 带 ANSI 颜色的 `string` 输出原样渲染。浏览器里颜色丢失，或者直接显示转义字符。自定义遮罩层原生渲染结构化结果。它还能配合 `lintInWorker` 使用，原生遮罩层做不到。
    *
-   * 环境里没有 DOM 入口时（小程序、SSR、无头测试），插件不注入运行时。它警告一次，之后只打到终端。
+   * 环境里没有 DOM 入口时（小程序、SSR、无头测试），运行时不会加载，也就没有遮罩层。如果服务端返回了 HTML 入口，但运行时在宽限期内没有 ping，插件警告一次，之后只打到终端。
+   *
+   * 面板跟随当前结果。文件不再报告问题后，面板移除该文件。文件被删除后，面板也移除它。
    *
    * - `false`：保留 Vite 原生遮罩层。配合 `lintInWorker` 时完全没有遮罩层。
    * - `true`：使用自定义遮罩层，默认样式。
@@ -107,17 +111,17 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
    *
    * The plugin always ignores the virtual module. You do not configure that here.
    *
-   * With the default settings, the plugin calls [stylelint.lint](https://stylelint.io/user-guide/node-api/) only in the `transform` hook. It builds a [filter](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) from this value. The filter decides whether to call Stylelint, and what to pass. So the value must be a valid [picomatch](https://github.com/micromatch/picomatch) pattern.
+   * Relative patterns resolve against `process.cwd()`. The value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
    *
-   * When `lintOnStart` is on, or `lintDirtyOnly` is off, this value has no effect. To leave those files out, adjust the `include` value.
+   * A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes each pattern to Stylelint as a negated glob (`!pattern`). So the value must also be a glob that Stylelint understands. In every mode, a file that this value matches is neither reported nor fixed.
    *
    * 不要校验的文件。大多数项目不用改它。只有 `include` 和 `exclude` 范围重合时才需要调整。
    *
    * 插件总是忽略虚拟模块。这里不用配置。
    *
-   * 用默认设置时，插件只在 `transform` 钩子里调用 [stylelint.lint](https://stylelint.io/user-guide/node-api/)。它用这个选项值 [创建一个过滤器](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter)。过滤器决定是否调用 Stylelint，以及传什么参数。所以选项值要符合 [picomatch](https://github.com/micromatch/picomatch) 的写法。
+   * 相对模式按 `process.cwd()` 解析。选项值要符合 [Picomatch 4](https://github.com/micromatch/picomatch) 的写法。
    *
-   * 开了 `lintOnStart`，或者关了 `lintDirtyOnly` 时，这个选项值不生效。要排除这些文件，得改 `include` 值。
+   * 全项目扫描时（开了 `lintOnStart`，或者关了 `lintDirtyOnly`），插件把每个模式加上 `!` 前缀传给 Stylelint。所以它还得是 Stylelint 认得的 glob。无论哪种模式，被这个选项值匹配到的文件既不会上报，也不会被修复。
    */
   exclude: FilterPattern;
   /**
@@ -131,29 +135,31 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
   /**
    * The files to lint. Most projects never change it. Change it only when the `include` and `exclude` ranges overlap.
    *
-   * With the default settings, the plugin calls [stylelint.lint](https://stylelint.io/user-guide/node-api/) only in the `transform` hook. It builds a [filter](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) from this value. The filter decides whether to call Stylelint, and what to pass. So the value must be a valid [picomatch](https://github.com/micromatch/picomatch) pattern.
+   * Relative patterns resolve against `process.cwd()`. Stylelint resolves the patterns of a full-project scan from its `cwd` option, which defaults to `process.cwd()`.
    *
-   * When `lintOnStart` is on, the plugin also calls [stylelint.lint](https://stylelint.io/user-guide/node-api/) in the `buildStart` hook. There it passes the value straight through as `files`. So the value must also be a glob that Stylelint understands. Stylelint 18 resolves globs with [tinyglobby](https://github.com/SuperchupuDev/tinyglobby).
+   * - The plugin selects modules with a [filter](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) built from `include` and `exclude`. So the value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
+   * - A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes the value to [stylelint.lint](https://stylelint.io/user-guide/node-api/) as `files`. So the value must also be a glob that Stylelint understands. Stylelint 18 resolves globs with [tinyglobby](https://github.com/SuperchupuDev/tinyglobby).
    *
-   * When `lintDirtyOnly` is off, the plugin passes the value to [stylelint.lint](https://stylelint.io/user-guide/node-api/) on every call. So the value must also be a glob that Stylelint understands. Stylelint 18 resolves globs with [tinyglobby](https://github.com/SuperchupuDev/tinyglobby).
+   * Do not start a pattern with `!`. The filter does not support a negated pattern. Put the file in `exclude` instead.
    *
    * 要校验的文件。大多数项目不用改它。只有 `include` 和 `exclude` 范围重合时才需要调整。
    *
-   * 用默认设置时，插件只在 `transform` 钩子里调用 [stylelint.lint](https://stylelint.io/user-guide/node-api/)。它用这个选项值 [创建一个过滤器](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter)。过滤器决定是否调用 Stylelint，以及传什么参数。所以选项值要符合 [picomatch](https://github.com/micromatch/picomatch) 的写法。
+   * 相对模式按 `process.cwd()` 解析。全项目扫描时，Stylelint 从它的 `cwd` 选项解析模式，`cwd` 默认就是 `process.cwd()`。
    *
-   * 开了 `lintOnStart` 时，插件还会在 `buildStart` 钩子里调用 [stylelint.lint](https://stylelint.io/user-guide/node-api/)。这时选项值原样传给 `files`。所以它还得是 Stylelint 认得的 glob。Stylelint 18 用 [tinyglobby](https://github.com/SuperchupuDev/tinyglobby) 解析 glob。
+   * - 插件用 `include` 和 `exclude` [创建一个过滤器](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) 来挑选模块。所以选项值要符合 [Picomatch 4](https://github.com/micromatch/picomatch) 的写法。
+   * - 全项目扫描时（开了 `lintOnStart`，或者关了 `lintDirtyOnly`），插件把选项值作为 `files` 传给 [stylelint.lint](https://stylelint.io/user-guide/node-api/)。所以它还得是 Stylelint 认得的 glob。Stylelint 18 用 [tinyglobby](https://github.com/SuperchupuDev/tinyglobby) 解析 glob。
    *
-   * 关了 `lintDirtyOnly` 时，插件每次调用 [stylelint.lint](https://stylelint.io/user-guide/node-api/) 都会传这个选项值。所以它同样得是 Stylelint 认得的 glob。Stylelint 18 用 [tinyglobby](https://github.com/SuperchupuDev/tinyglobby) 解析 glob。
+   * 不要在模式开头写 `!`。过滤器不支持否定模式。要排除文件，请写进 `exclude`。
    */
   include: FilterPattern;
   /**
    * Outside the `buildStart` hook, lint only the files a request touches. The files matched by `exclude` are skipped.
    *
-   * When this option is off, the plugin checks files against the `include` and `exclude` values instead.
+   * When this option is off, the plugin lints the whole project once per build: the files that `include` matches, minus the files that `exclude` matches. In dev, after a matching file changes, the next matching transform scans the project again.
    *
    * 在 `buildStart` 之外，只校验本次请求涉及的文件。被 `exclude` 匹配到的文件跳过。
    *
-   * 关掉这个选项时，插件改为按 `include` 和 `exclude` 的值判断要校验哪些文件。
+   * 关掉这个选项时，插件每次构建只扫描一次全项目：`include` 匹配到的文件，减去 `exclude` 匹配到的文件。开发模式下，匹配的文件变化后，下一次匹配的 transform 会重新扫描。
    *
    * @default true
    */
@@ -163,11 +169,15 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
    *
    * A worker keeps Vite fast. The trade-off: the build no longer stops on Stylelint errors, and Vite's native overlay is gone. The terminal still prints the errors. The custom overlay still works with `lintInWorker`.
    *
+   * The build waits for the worker to finish its lint jobs before it stops the worker. The wait is limited to 120 s. After that, the plugin stops the worker and warns that results can be missing.
+   *
    * [vite-plugin-checker](https://github.com/fi3ework/vite-plugin-checker) solves the same problem. Pick whichever fits your setup.
    *
    * 在 [worker](https://nodejs.org/api/worker_threads.html#portpostmessagevalue-tran) 里校验。
    *
    * 放到 worker 里校验，Vite 跑得更快。代价是构建不会因为 Stylelint 报错停下来，Vite 原生遮罩层也没了。终端照样打印错误。开 `lintInWorker` 时自定义遮罩层依然可用。
+   *
+   * 构建收尾时会等 worker 跑完手头的校验任务再停掉它，最多等 120 秒。超过这个时间，插件会停掉 worker，并警告可能有结果缺失。
    *
    * [vite-plugin-checker](https://github.com/fi3ework/vite-plugin-checker) 解决的是同一个问题。挑一个顺手的就行。
    *

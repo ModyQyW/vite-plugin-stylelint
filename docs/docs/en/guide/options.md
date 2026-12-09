@@ -62,11 +62,12 @@ Whether to run Stylelint under `build`. See [Command Line Interface](https://vit
 
 The files to lint. Most projects never change it. Change it only when the `include` and `exclude` ranges overlap.
 
-With the default settings, the plugin calls [stylelint.lint](https://stylelint.io/user-guide/node-api/) only in the `transform` hook. It builds a [filter](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) from this value. The filter decides whether to call Stylelint, and what to pass. So the value must be a valid [picomatch](https://github.com/micromatch/picomatch) pattern.
+Relative patterns resolve against `process.cwd()`. Stylelint resolves the patterns of a full-project scan from its `cwd` option, which defaults to `process.cwd()`.
 
-When `lintOnStart` is on, the plugin also calls [stylelint.lint](https://stylelint.io/user-guide/node-api/) in the `buildStart` hook. There it passes the value straight through as `files`. So the value must also be a glob that Stylelint understands. Stylelint 18 resolves globs with [tinyglobby](https://github.com/SuperchupuDev/tinyglobby).
+- The plugin selects modules with a [filter](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) built from `include` and `exclude`. So the value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
+- A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes the value to [stylelint.lint](https://stylelint.io/user-guide/node-api/) as `files`. So the value must also be a glob that Stylelint understands. Stylelint 18 resolves globs with [tinyglobby](https://github.com/SuperchupuDev/tinyglobby).
 
-When `lintDirtyOnly` is off, the plugin passes the value to [stylelint.lint](https://stylelint.io/user-guide/node-api/) on every call. So the value must also be a glob that Stylelint understands. Stylelint 18 resolves globs with [tinyglobby](https://github.com/SuperchupuDev/tinyglobby).
+Do not start a pattern with `!`. The filter does not support a negated pattern. Put the file in `exclude` instead.
 
 ### `exclude`
 
@@ -77,9 +78,9 @@ The files not to lint. Most projects never change it. Change it only when the `i
 
 The plugin always ignores the virtual module. You do not configure that here.
 
-With the default settings, the plugin calls [stylelint.lint](https://stylelint.io/user-guide/node-api/) only in the `transform` hook. It builds a [filter](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) from this value. The filter decides whether to call Stylelint, and what to pass. So the value must be a valid [picomatch](https://github.com/micromatch/picomatch) pattern.
+Relative patterns resolve against `process.cwd()`. The value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
 
-When `lintOnStart` is on, or `lintDirtyOnly` is off, this value has no effect. To leave those files out, adjust the `include` value.
+A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes each pattern to Stylelint as a negated glob (`!pattern`). So the value must also be a glob that Stylelint understands. In every mode, a file that this value matches is neither reported nor fixed.
 
 ### `stylelintPath`
 
@@ -104,6 +105,8 @@ Lint in a [worker](https://nodejs.org/api/worker_threads.html#portpostmessageval
 
 A worker keeps Vite fast. The trade-off: the build no longer stops on Stylelint errors, and Vite's native overlay is gone. The terminal still prints the errors. The custom overlay still works with `lintInWorker`.
 
+The build waits for the worker to finish its lint jobs before it stops the worker. The wait is limited to 120 s. After that, the plugin stops the worker and warns that results can be missing.
+
 [vite-plugin-checker](https://github.com/fi3ework/vite-plugin-checker) solves the same problem. Pick whichever fits your setup.
 
 ### `customOverlay`
@@ -124,7 +127,9 @@ Use the plugin's custom overlay instead of Vite's native error overlay.
 
 The native overlay renders Stylelint's ANSI-colored `string` output verbatim. Color is lost in the browser, or the escape codes show through. The custom overlay renders structured results natively. It also works when `lintInWorker` is on, which the native overlay does not.
 
-In an environment without a DOM entry (mini-programs, SSR, headless tests), the plugin does not inject the runtime. It warns once, then prints to the terminal only.
+In an environment without a DOM entry (mini-programs, SSR, headless tests), the runtime does not load, and no overlay appears. If the server returns an HTML entry and the runtime does not ping within the grace window, the plugin warns once. It then prints to the terminal only.
+
+The panel follows the current results. A file that no longer reports a problem leaves the panel. A deleted file also leaves the panel.
 
 - `false`: keep Vite's native overlay. With `lintInWorker` there is no overlay at all.
 - `true`: use the custom overlay with default styling.
@@ -148,7 +153,7 @@ Without a cache, and without `lintInWorker`, this makes Vite's first start notic
 
 Outside the `buildStart` hook, lint only the files a request touches. The files matched by `exclude` are skipped.
 
-When this option is off, the plugin checks files against the `include` and `exclude` values instead.
+When this option is off, the plugin lints the whole project once per build: the files that `include` matches, minus the files that `exclude` matches. In dev, after a matching file changes, the next matching transform scans the project again.
 
 ### `emitError`
 
