@@ -122,12 +122,39 @@ export default function StylelintPlugin(
 
   // Overlay handshake state, scoped per plugin instance.
   let runtimeLoaded = false;
+  // Set when an HTML entry is served. The degrade timer waits for it, because a
+  // browser that opens after `vite dev` starts is not a DOM-less environment.
+  let pageServed = false;
   let degraded = false;
   let warnedDegraded = false;
   // Buffered payload pushed before the runtime pinged; replayed on ping.
   let pendingPayload: OverlayPayload | undefined;
   // Timer for the lazy degrade decision; cleared once the runtime pings.
   let degradeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // No ping within the grace window after an HTML entry is served means the
+  // runtime cannot load (CSP, script error, DOM-less SSR). Warn once and stop
+  // pushing; a ping that arrives later resumes pushes.
+  const scheduleDegrade = () => {
+    if (runtimeLoaded || degraded || degradeTimer) {
+      return;
+    }
+    degradeTimer = setTimeout(() => {
+      degradeTimer = undefined;
+      if (runtimeLoaded) {
+        return;
+      }
+      degraded = true;
+      if (!warnedDegraded) {
+        warnedDegraded = true;
+        logger?.warn(
+          `[${PLUGIN_NAME}] custom overlay runtime did not load after index.html was served. ` +
+            "Check the browser console for a blocked or failed script. " +
+            "Falling back to terminal-only output. Set customOverlay: false to silence this.",
+        );
+      }
+    }, OVERLAY_DEGRADE_GRACE_MS);
+  };
 
   const pushOverlay = (
     server: Vite.ViteDevServer,
@@ -144,28 +171,18 @@ export default function StylelintPlugin(
       server.ws.send(WS_OVERLAY_EVENT, payload);
       return;
     }
-    // Runtime hasn't pinged yet. Schedule a one-shot degrade check: if no ping
-    // arrives within the grace window, this environment likely has no DOM
-    // (mini-program, SSR, headless), so warn once and stop pushing. The grace
-    // window avoids false positives when lintOnStart lints before the browser
-    // requests index.html. A browser client loading within the window clears
-    // the timer via the ping handler.
-    if (!degradeTimer) {
-      degradeTimer = setTimeout(() => {
-        degradeTimer = undefined;
-        if (runtimeLoaded || degraded) {
-          return;
-        }
-        degraded = true;
-        if (!warnedDegraded) {
-          warnedDegraded = true;
-          logger?.warn(
-            `[${PLUGIN_NAME}] custom overlay runtime did not load within the grace window. ` +
-              "This environment (e.g. mini-program, SSR without index.html) is not supported. " +
-              "Falling back to terminal-only output. Set customOverlay: false to silence this.",
-          );
-        }
-      }, OVERLAY_DEGRADE_GRACE_MS);
+    if (pageServed) {
+      scheduleDegrade();
+    }
+  };
+
+  // A payload can arrive before `configureServer` runs. Keep it until the
+  // runtime asks for it.
+  const routeOverlayPayload = (payload: OverlayPayload | undefined) => {
+    if (devServerRef) {
+      pushOverlay(devServerRef, payload);
+    } else {
+      pendingPayload = payload;
     }
   };
 
@@ -214,25 +231,38 @@ export default function StylelintPlugin(
     },
     configureServer(server) {
       devServerRef = server;
-      // A matching file change must start a new full-project scan.
-      if (!options.lintDirtyOnly) {
-        server.watcher.on("all", (_event, file) => {
-          if (options.lintInWorker) {
+      // A deleted file or directory loses its overlay entry in both modes. A
+      // changed file that `include` matches starts a new full-project scan.
+      server.watcher.on("all", (event, file) => {
+        const removed = event === "unlink" || event === "unlinkDir";
+        if (options.lintInWorker) {
+          if (removed) {
+            worker?.postMessage({
+              type: "remove",
+              id: file,
+            } satisfies WorkerRequest);
+          } else if (!options.lintDirtyOnly) {
             worker?.postMessage({
               type: "invalidate",
               id: file,
             } satisfies WorkerRequest);
-          } else {
-            linter?.invalidate(file);
           }
-        });
-      }
+          return;
+        }
+        if (removed) {
+          linter?.remove(file);
+        } else if (!options.lintDirtyOnly) {
+          linter?.invalidate(file);
+        }
+      });
       if (!customOverlayEnabled) {
         return;
       }
       // Listen for the runtime-loaded ping; gate pushes on it.
       server.ws.on(WS_RUNTIME_LOADED_EVENT, () => {
         runtimeLoaded = true;
+        // A ping proves a browser exists; resume pushes after an early degrade.
+        degraded = false;
         if (degradeTimer) {
           clearTimeout(degradeTimer);
           degradeTimer = undefined;
@@ -266,8 +296,8 @@ export default function StylelintPlugin(
           }
           // Route overlay payloads through pushOverlay so worker payloads get
           // the same grace window, degrade and replay logic as the main thread.
-          if (message.type === "overlay-payload" && devServerRef) {
-            pushOverlay(devServerRef, message.payload);
+          if (message.type === "overlay-payload") {
+            routeOverlayPayload(message.payload);
           }
         });
         worker.on("error", reportError);
@@ -282,11 +312,7 @@ export default function StylelintPlugin(
       linter = createLinter(options, {
         emit: useCustomOverlayInServe ? makeEmit() : undefined,
         onOverlayPayload: useCustomOverlayInServe
-          ? (payload) => {
-              if (devServerRef) {
-                pushOverlay(devServerRef, payload);
-              }
-            }
+          ? routeOverlayPayload
           : undefined,
         onError: reportError,
       });
@@ -326,6 +352,9 @@ export default function StylelintPlugin(
       if (command !== "serve") {
         return;
       }
+      // The runtime loads only after a page is served; start the degrade window here.
+      pageServed = true;
+      scheduleDegrade();
       return [
         {
           tag: "script",
@@ -359,6 +388,13 @@ export default function StylelintPlugin(
       }
       // no worker
       return await linter.lint(ids, this); // use transform hook context
+    },
+    closeBundle() {
+      // Stop the degrade timer when the server closes.
+      if (degradeTimer) {
+        clearTimeout(degradeTimer);
+        degradeTimer = undefined;
+      }
     },
     async buildEnd() {
       debug("==== buildEnd hook ====");

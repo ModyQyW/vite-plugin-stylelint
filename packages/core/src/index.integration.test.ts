@@ -13,6 +13,7 @@ import { pathToFileURL } from "node:url";
 import { normalizePath } from "@rollup/pluginutils";
 import { build, createLogger, createServer } from "vite";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { WS_OVERLAY_EVENT, WS_RUNTIME_LOADED_EVENT } from "./constants";
 import type StylelintPluginFactory from "./index";
 
 // The worker path loads `worker.mjs` from next to the built entry, so these tests
@@ -35,6 +36,31 @@ beforeAll(async () => {
   };
   StylelintPlugin = module.default;
 }, 120_000);
+
+// These hooks are plain functions here. The test calls them in a chosen order
+// and checks the result, without a full Vite server.
+interface CallablePlugin {
+  buildStart?: () => Promise<void>;
+  closeBundle?: () => void;
+  configResolved?: (config: unknown) => void;
+  configureServer?: (server: unknown) => void;
+  transform?:
+    | ((code: unknown, id: string) => Promise<void>)
+    | { handler: (code: unknown, id: string) => Promise<void> };
+  transformIndexHtml?: () => unknown;
+}
+
+// Stylelint options shared by the overlay tests. An empty formatter keeps the
+// test output clean; the overlay reads the structured results, not the text.
+const overlayOptions = (root: string) => ({
+  cache: false,
+  config: { rules: { "color-no-invalid-hex": true } },
+  customOverlay: true,
+  cwd: root,
+  formatter: () => "",
+  include: srcPattern(root),
+  test: true,
+});
 
 const makeProject = async (files: Record<string, string>) => {
   // Vite module ids use the real path. On macOS `tmpdir()` is a symlink under `/var`.
@@ -163,5 +189,167 @@ describe("main thread", () => {
         expect.anything(),
       );
     });
+  });
+});
+
+// A fake dev server that records overlay pushes and keeps the hook handlers.
+const fakeServer = () => {
+  const sent: { event: string; payload: unknown }[] = [];
+  const handlers = new Map<string, (...args: unknown[]) => void>();
+  const server = {
+    watcher: {
+      on: (event: string, handler: (...args: unknown[]) => void) => {
+        handlers.set(`watcher:${event}`, handler);
+      },
+    },
+    ws: {
+      on: (event: string, handler: (...args: unknown[]) => void) => {
+        handlers.set(event, handler);
+      },
+      send: (event: string, payload: unknown) => {
+        sent.push({ event, payload });
+      },
+    },
+  };
+  return { handlers, sent, server };
+};
+
+describe("custom overlay", () => {
+  it("keeps a payload that arrives before the dev server", async () => {
+    const root = await makeProject({ "src/a.css": "a { color: #zzz; }\n" });
+    const plugin = StylelintPlugin({
+      ...overlayOptions(root),
+      lintOnStart: true,
+    }) as unknown as CallablePlugin;
+    plugin.configResolved?.({
+      command: "serve",
+      logger: createLogger("silent"),
+      root,
+    });
+
+    // A lint can finish before `configureServer` runs.
+    await plugin.buildStart?.();
+
+    const { handlers, sent, server } = fakeServer();
+    plugin.configureServer?.(server);
+    handlers.get(WS_RUNTIME_LOADED_EVENT)?.();
+
+    expect(sent).toEqual([
+      {
+        event: WS_OVERLAY_EVENT,
+        payload: {
+          results: [expect.objectContaining({ filePath: expect.any(String) })],
+        },
+      },
+    ]);
+  });
+
+  it("starts the degrade window only after a page is served", () => {
+    vi.useFakeTimers();
+    try {
+      const warn = vi.fn();
+      const plugin = StylelintPlugin({
+        customOverlay: true,
+        test: true,
+      }) as unknown as CallablePlugin;
+      plugin.configResolved?.({
+        command: "serve",
+        logger: { warn },
+        root: "/tmp",
+      });
+      plugin.transformIndexHtml?.();
+      vi.advanceTimersByTime(3000);
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops the degrade warning when the server closes early", () => {
+    vi.useFakeTimers();
+    try {
+      const warn = vi.fn();
+      const plugin = StylelintPlugin({
+        customOverlay: true,
+        test: true,
+      }) as unknown as CallablePlugin;
+      plugin.configResolved?.({
+        command: "serve",
+        logger: { warn },
+        root: "/tmp",
+      });
+      plugin.transformIndexHtml?.();
+      plugin.closeBundle?.();
+      vi.advanceTimersByTime(3000);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops the overlay entry of a deleted file", async () => {
+    const root = await makeProject({ "src/a.css": "a { color: #zzz; }\n" });
+    const plugin = StylelintPlugin(
+      overlayOptions(root),
+    ) as unknown as CallablePlugin;
+    plugin.configResolved?.({
+      command: "serve",
+      logger: createLogger("silent"),
+      root,
+    });
+    await plugin.buildStart?.();
+
+    const { handlers, sent, server } = fakeServer();
+    plugin.configureServer?.(server);
+    handlers.get(WS_RUNTIME_LOADED_EVENT)?.();
+
+    const file = normalizePath(path.join(root, "src/a.css"));
+    // Vite 6+ wraps the hook in `withFilter`, so it can be an object.
+    const { transform } = plugin;
+    const runTransform =
+      typeof transform === "function" ? transform : transform?.handler;
+    await runTransform?.call({}, "", file);
+    expect(sent.at(-1)?.payload).toBeDefined();
+
+    handlers.get("watcher:all")?.("unlink", file);
+    expect(sent.at(-1)?.payload).toBeUndefined();
+  });
+
+  it("clears the entry of a fixed file while another file still reports", async () => {
+    const root = await makeProject({
+      "src/a.css": "a { color: #zzz; }\n",
+      "src/b.css": "b { color: #yyy; }\n",
+    });
+    // A dirty-only batch: a transform lints its module with its watch files.
+    const plugin = StylelintPlugin({
+      ...overlayOptions(root),
+      lintDirtyOnly: true,
+    }) as unknown as CallablePlugin;
+    plugin.configResolved?.({
+      command: "serve",
+      logger: createLogger("silent"),
+      root,
+    });
+    await plugin.buildStart?.();
+    const { handlers, sent, server } = fakeServer();
+    plugin.configureServer?.(server);
+    handlers.get(WS_RUNTIME_LOADED_EVENT)?.();
+
+    const fileA = normalizePath(path.join(root, "src/a.css"));
+    const fileB = normalizePath(path.join(root, "src/b.css"));
+    const context = { getWatchFiles: () => [fileB] };
+    const { transform } = plugin;
+    const runTransform =
+      typeof transform === "function" ? transform : transform?.handler;
+    await runTransform?.call(context, "", fileA);
+    await writeFile(fileA, "a { color: #fff; }\n");
+    await runTransform?.call(context, "", fileA);
+
+    const payload = sent.at(-1)?.payload as {
+      results: { filePath: string }[];
+    };
+    expect(
+      payload.results.map((result) => normalizePath(result.filePath)),
+    ).toEqual([fileB]);
   });
 });

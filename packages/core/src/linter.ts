@@ -33,6 +33,8 @@ export interface Linter {
     context?: Vite.Rolldown.PluginContext,
   ) => Promise<void>;
   lintAll: (context?: Vite.Rolldown.PluginContext) => Promise<void>;
+  /** Drop the overlay entry of a deleted file, or of a deleted directory. */
+  remove: (id: string) => void;
 }
 
 /**
@@ -252,12 +254,35 @@ export const buildOverlayPayload = (
 export class OverlayManager {
   private readonly files = new Map<string, OverlayPayload["results"][number]>();
 
-  upsert(payload: OverlayPayload): OverlayPayload | undefined {
+  /**
+   * Store the messages of this scan. A full scan starts from an empty table, so
+   * the entry of a file that is no longer on disk also goes away.
+   */
+  upsert(payload: OverlayPayload, full = false): OverlayPayload | undefined {
+    if (full) {
+      this.files.clear();
+    }
     for (const result of payload.results) {
+      const filePath = normalizePath(result.filePath);
       if (result.messages.length === 0) {
-        this.files.delete(result.filePath);
+        this.files.delete(filePath);
       } else {
-        this.files.set(result.filePath, result);
+        this.files.set(filePath, result);
+      }
+    }
+    return this.snapshot();
+  }
+
+  /**
+   * Drop the entry of a deleted file. A prefix match also drops every entry
+   * below a deleted directory.
+   */
+  remove(target: string): OverlayPayload | undefined {
+    const path = normalizePath(target);
+    const prefix = `${path}/`;
+    for (const key of this.files.keys()) {
+      if (key === path || key.startsWith(prefix)) {
+        this.files.delete(key);
       }
     }
     return this.snapshot();
@@ -310,36 +335,44 @@ export function createLinter(
   const lintFiles = async (
     files: FilterPattern,
     context?: Vite.Rolldown.PluginContext,
+    full = false,
   ) => {
     await ready;
     const linterResult = await stylelintInstance.lint({
       ...getStylelintLinterOptions(options),
       files,
     });
-    // do nothing when there are no results
-    if (!linterResult || linterResult.results.length === 0) {
+    // A file scan with no result changes nothing. A full scan with no result
+    // continues, because it must clear the overlay table.
+    if (!linterResult || (linterResult.results.length === 0 && !full)) {
       return;
     }
     const { results, textType } = filterResults(linterResult, options);
-    if (results.length === 0) {
-      // No problems for these files; drop their overlay entries if tracking.
-      if (overlayManager && adapters?.onOverlayPayload) {
-        overlayManager.upsert({
-          results: linterResult.results.map((result) => ({
-            filePath: result.source ?? "",
-            messages: [],
-          })),
-        });
-        adapters.onOverlayPayload(overlayManager.snapshot());
-      }
-      return;
-    }
-    // Push structured payload to the overlay sink (serve+customOverlay / worker).
+    // Update the overlay for every file in this scan. A file that no longer
+    // reports must lose its old entry, even when another file still reports.
+    // A full scan replaces the table, so the entry of a deleted file goes away.
     if (overlayManager && adapters?.onOverlayPayload) {
-      const payload = overlayManager.upsert(
-        buildOverlayPayload(results, options),
+      const visible = new Set(results.map((result) => result.source));
+      adapters.onOverlayPayload(
+        overlayManager.upsert(
+          {
+            results: [
+              ...buildOverlayPayload(results, options).results,
+              ...linterResult.results
+                .filter((result) => !visible.has(result.source))
+                .map((result) => ({
+                  filePath: result.source ?? "",
+                  messages: [],
+                })),
+            ],
+          },
+          full,
+        ),
       );
-      adapters.onOverlayPayload(payload);
+    }
+    // No problem left in these files: nothing to report.
+    if (results.length === 0) {
+      return;
     }
     return report(
       results,
@@ -356,9 +389,9 @@ export function createLinter(
   let lintAllPromise: Promise<void> | undefined;
   const lintAll = (context?: Vite.Rolldown.PluginContext) => {
     if (options.lintDirtyOnly) {
-      return lintFiles(fullScanFiles, context);
+      return lintFiles(fullScanFiles, context, true);
     }
-    lintAllPromise ??= lintFiles(fullScanFiles, context);
+    lintAllPromise ??= lintFiles(fullScanFiles, context, true);
     return lintAllPromise;
   };
 
@@ -389,5 +422,11 @@ export function createLinter(
       return lintAll(context);
     },
     lintAll,
+    remove: (id) => {
+      if (!(overlayManager && adapters?.onOverlayPayload)) {
+        return;
+      }
+      adapters.onOverlayPayload(overlayManager.remove(id));
+    },
   };
 }

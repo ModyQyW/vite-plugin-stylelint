@@ -64,6 +64,10 @@ parentPort?.on("message", (message: WorkerRequest) => {
     enqueue(() => linter.invalidate(id));
     return;
   }
+  if (message.type === "remove") {
+    enqueue(() => linter.remove(id));
+    return;
+  }
   debug(`lint ${id}`);
   enqueue(() => linter.lint(id));
 });

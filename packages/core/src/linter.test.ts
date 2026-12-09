@@ -370,4 +370,54 @@ describe("OverlayManager", () => {
     const snap = mgr.snapshot() as OverlayPayload;
     expect(snap.results).toHaveLength(1);
   });
+
+  it("starts from an empty table on a full scan", () => {
+    const mgr = new OverlayManager();
+    const message = {
+      line: 1,
+      column: 1,
+      severity: "error" as const,
+      ruleId: "x",
+      message: "e",
+    };
+    mgr.upsert({
+      results: [
+        { filePath: "/src/a.css", messages: [message] },
+        { filePath: "/src/b.css", messages: [message] },
+      ],
+    });
+    // `/src/b.css` is gone from disk, so a full scan does not report it.
+    const next = mgr.upsert(
+      { results: [{ filePath: "/src/a.css", messages: [message] }] },
+      true,
+    );
+    expect(next?.results.map((result) => result.filePath)).toEqual([
+      "/src/a.css",
+    ]);
+  });
+
+  it("drops a deleted file and a deleted directory", () => {
+    const mgr = new OverlayManager();
+    const message = {
+      line: 1,
+      column: 1,
+      severity: "error" as const,
+      ruleId: "x",
+      message: "e",
+    };
+    mgr.upsert({
+      results: [
+        { filePath: "/src/a.css", messages: [message] },
+        { filePath: "/src/sub/b.css", messages: [message] },
+        { filePath: "/other/c.css", messages: [message] },
+      ],
+    });
+    expect(
+      mgr.remove("/src/sub")?.results.map((result) => result.filePath),
+    ).toEqual(["/src/a.css", "/other/c.css"]);
+    expect(
+      mgr.remove("/src/a.css")?.results.map((result) => result.filePath),
+    ).toEqual(["/other/c.css"]);
+    expect(mgr.remove("/other")).toBeUndefined();
+  });
 });
