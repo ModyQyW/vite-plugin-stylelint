@@ -22,14 +22,14 @@ npm install vite-plugin-stylelint -D
 
 `vite-plugin-stylelint` 不会替你安装和配置 Stylelint。你需要自己安装想要使用的 Stylelint 主版本，以及它依赖的配置包。
 
-| Stylelint | 安装命令                                     | Node.js                            |
-| --------- | -------------------------------------------- | ---------------------------------- |
-| 18        | `npm install stylelint@^18 -D`               | `^22.22.2 \|\| ^24.15.0 \|\| >=26` |
-| 17        | `npm install stylelint@^17 -D`               | `>=20.19.0`                        |
-| 16        | `npm install stylelint@^16 -D`               | `>=18.12.0`                        |
-| 15        | `npm install stylelint@^15 -D`               | `^14.13.1 \|\| >=16.0.0`           |
-| 14        | `npm install stylelint@^14 -D`               | `^12.20.0 \|\| ^14.13.1 \|\| >=16`  |
-| 13        | `npm install stylelint@^13 @types/stylelint@^13 -D` | `>=10.13.0`               |
+| Stylelint | 安装命令                                            | Node.js                            |
+| --------- | --------------------------------------------------- | ---------------------------------- |
+| 18        | `npm install stylelint@^18 -D`                      | `^22.22.2 \|\| ^24.15.0 \|\| >=26` |
+| 17        | `npm install stylelint@^17 -D`                      | `>=20.19.0`                        |
+| 16        | `npm install stylelint@^16 -D`                      | `>=18.12.0`                        |
+| 15        | `npm install stylelint@^15 -D`                      | `^14.13.1 \|\| >=16.0.0`           |
+| 14        | `npm install stylelint@^14 -D`                      | `^12.20.0 \|\| ^14.13.1 \|\| >=16` |
+| 13        | `npm install stylelint@^13 @types/stylelint@^13 -D` | `>=10.13.0`                        |
 
 Stylelint 18 还需要支持它的配置包。`stylelint-config-recommended@^19` 就是其中一个。
 
@@ -62,7 +62,11 @@ export default defineConfig({
 如果这个包对你有帮助，可以考虑 [赞助](https://github.com/ModyQyW/sponsors)。它让项目能持续开发和维护。
 
 <p align="center">
-  <a href="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg">
-    <img src="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg"/>
+  <a
+    href="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg"
+  >
+    <img
+      src="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg"
+    >
   </a>
 </p>

@@ -12,11 +12,11 @@ Usage and examples live in the [documentation](https://vite-plugin-stylelint.mod
 
 `vite-plugin-stylelint` is a monorepo for the Vite Stylelint plugin and the packages around it:
 
-| Name                                                                                | Description                                               |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| [core](https://github.com/ModyQyW/vite-plugin-stylelint/tree/main/packages/core)    | The published plugin package                              |
-| [docs](https://github.com/ModyQyW/vite-plugin-stylelint/tree/main/docs)             | Documentation site (Rspress)                              |
-| [examples](https://github.com/ModyQyW/vite-plugin-stylelint/tree/main/examples)     | Examples integrated with specific frameworks or libraries |
+| Name                                                                             | Description                                               |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| [core](https://github.com/ModyQyW/vite-plugin-stylelint/tree/main/packages/core) | The published plugin package                              |
+| [docs](https://github.com/ModyQyW/vite-plugin-stylelint/tree/main/docs)          | Documentation site (Rspress)                              |
+| [examples](https://github.com/ModyQyW/vite-plugin-stylelint/tree/main/examples)  | Examples integrated with specific frameworks or libraries |
 
 ## Contributing
 
@@ -37,7 +37,11 @@ Thanks to [all contributors](https://github.com/ModyQyW/vite-plugin-stylelint/gr
 If this package is helpful to you, please consider [sponsoring](https://github.com/ModyQyW/sponsors). It keeps the project developed and maintained.
 
 <p align="center">
-  <a href="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg">
-    <img src="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg"/>
+  <a
+    href="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg"
+  >
+    <img
+      src="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg"
+    >
   </a>
 </p>

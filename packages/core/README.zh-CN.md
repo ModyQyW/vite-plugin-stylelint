@@ -4,13 +4,22 @@
 
 <div style="display: flex; justify-content: center; align-items: center; gap: 8px;">
   <a href="https://github.com/ModyQyW/vite-plugin-stylelint/blob/main/LICENSE">
-    <img src="https://img.shields.io/github/license/ModyQyW/vite-plugin-stylelint?style=for-the-badge" alt="License" />
+    <img
+      src="https://img.shields.io/github/license/ModyQyW/vite-plugin-stylelint?style=for-the-badge"
+      alt="License"
+    >
   </a>
   <a href="https://www.npmjs.com/package/vite-plugin-stylelint">
-    <img src="https://img.shields.io/npm/v/vite-plugin-stylelint?style=for-the-badge" alt="npm" />
+    <img
+      src="https://img.shields.io/npm/v/vite-plugin-stylelint?style=for-the-badge"
+      alt="npm"
+    >
   </a>
   <a href="https://www.npmjs.com/package/vite-plugin-stylelint">
-    <img src="https://img.shields.io/npm/dm/vite-plugin-stylelint?style=for-the-badge" alt="npm downloads" />
+    <img
+      src="https://img.shields.io/npm/dm/vite-plugin-stylelint?style=for-the-badge"
+      alt="npm downloads"
+    >
   </a>
 </div>
 
@@ -117,7 +126,11 @@ export default defineConfig({
 如果这个包对你有所帮助，请考虑 [赞助](https://github.com/ModyQyW/sponsors) 支持，这能让项目持续开发和维护。
 
 <p align="center">
-  <a href="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg">
-    <img src="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg"/>
+  <a
+    href="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg"
+  >
+    <img
+      src="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg"
+    >
   </a>
 </p>

@@ -28,15 +28,15 @@ pnpm -C examples/react-ts dev
 
 ### 常用脚本
 
-| 命令             | 用途                                             |
-| ---------------- | ------------------------------------------------ |
-| `pnpm dev`       | watch 构建所有包                                 |
-| `pnpm build`     | 一次性构建（tsdown → `dist/`）                    |
-| `pnpm typecheck` | 对仓库和文档站点分别跑 `tsc --noEmit`            |
-| `pnpm test`      | 跑一次 vitest                                     |
+| 命令             | 用途                                                |
+| ---------------- | --------------------------------------------------- |
+| `pnpm dev`       | watch 构建所有包                                    |
+| `pnpm build`     | 一次性构建（tsdown → `dist/`）                      |
+| `pnpm typecheck` | 对仓库和文档站点分别跑 `tsc --noEmit`               |
+| `pnpm test`      | 跑一次 vitest                                       |
 | `pnpm fix`       | 自动修格式和安全的 lint 问题（Biome，经 ultracite） |
-| `pnpm check`     | 只报告格式和 lint 问题，不改文件                  |
-| `pnpm docs:dev`  | 本地运行 Rspress 文档站点                         |
+| `pnpm check`     | 只报告格式和 lint 问题，不改文件                    |
+| `pnpm docs:dev`  | 本地运行 Rspress 文档站点                           |
 
 ### 验证改动
 
@@ -84,13 +84,13 @@ flowchart TD
 
 ### 模块职责
 
-| 模块        | 角色                                                                                                                                                    | 知晓的概念                 |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| 模块        | 角色                                                                                                                                                                                                                                                                        | 知晓的概念                                     |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
 | `index.ts`  | 主线程 adapter。持有 `worker` / `linter`，接 Vite 钩子（`apply`、`configResolved`、`configureServer`、`buildStart`、`resolveId`、`load`、`transformIndexHtml`、`transform`、`buildEnd`、`closeBundle`），把 transform 的 id 和它的 watch files 合成一批，并负责遮罩层握手。 | Vite 插件生命周期、worker 生命周期、遮罩层握手 |
-| `worker.ts` | worker adapter。串行处理 `lint`、`invalidate` 和 `remove` 消息，排空队列后回复 `flush`，并把遮罩数据和错误发回主线程。约 70 行。 | 只有 Node `worker_threads`   |
-| `linter.ts` | 深模块。包含 `createLinter`、`filterResults`（纯函数，导出供测试）、`OverlayManager`、`report`、`shouldIgnoreModule`（导出供测试）以及所有私有协作函数。   | 只有 Stylelint，不涉及 Vite / worker |
-| `utils.ts`  | `getOptions`，把用户选项归一化为默认值。                                                                                                                | 只有选项的形状             |
-| `client/`   | 自定义遮罩层的浏览器侧。`preamble.ts` 生成内联启动脚本，`runtime.ts` 打包成独立的 ESM（Shadow DOM，无 import），负责渲染面板并完成 WebSocket 握手。 | DOM、插件自己的 WebSocket 事件 |
+| `worker.ts` | worker adapter。串行处理 `lint`、`invalidate` 和 `remove` 消息，排空队列后回复 `flush`，并把遮罩数据和错误发回主线程。约 70 行。                                                                                                                                            | 只有 Node `worker_threads`                     |
+| `linter.ts` | 深模块。包含 `createLinter`、`filterResults`（纯函数，导出供测试）、`OverlayManager`、`report`、`shouldIgnoreModule`（导出供测试）以及所有私有协作函数。                                                                                                                    | 只有 Stylelint，不涉及 Vite / worker           |
+| `utils.ts`  | `getOptions`，把用户选项归一化为默认值。                                                                                                                                                                                                                                    | 只有选项的形状                                 |
+| `client/`   | 自定义遮罩层的浏览器侧。`preamble.ts` 生成内联启动脚本，`runtime.ts` 打包成独立的 ESM（Shadow DOM，无 import），负责渲染面板并完成 WebSocket 握手。                                                                                                                         | DOM、插件自己的 WebSocket 事件                 |
 
 ### 关键设计规则
 

@@ -28,15 +28,15 @@ The example links to the core package via `workspace:*`, so it consumes whatever
 
 ### Useful scripts
 
-| Command          | Purpose                                                        |
-| ---------------- | -------------------------------------------------------------- |
-| `pnpm dev`       | Watch-build all packages                                       |
-| `pnpm build`     | One-shot build (tsdown → `dist/`)                              |
-| `pnpm typecheck` | `tsc --noEmit` for the repo and for the docs site              |
-| `pnpm test`      | Run vitest once                                                |
+| Command          | Purpose                                                          |
+| ---------------- | ---------------------------------------------------------------- |
+| `pnpm dev`       | Watch-build all packages                                         |
+| `pnpm build`     | One-shot build (tsdown → `dist/`)                                |
+| `pnpm typecheck` | `tsc --noEmit` for the repo and for the docs site                |
+| `pnpm test`      | Run vitest once                                                  |
 | `pnpm fix`       | Auto-fix formatting and safe lint findings (Biome via ultracite) |
-| `pnpm check`     | Report lint and formatting problems without fixing             |
-| `pnpm docs:dev`  | Run the Rspress docs site locally                              |
+| `pnpm check`     | Report lint and formatting problems without fixing               |
+| `pnpm docs:dev`  | Run the Rspress docs site locally                                |
 
 ### Verifying a change
 
@@ -84,13 +84,13 @@ flowchart TD
 
 ### Module responsibilities
 
-| Module      | Role                                                                                                                                                                                         | Knows about                              |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Module      | Role                                                                                                                                                                                                                                                                                                   | Knows about                                                |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
 | `index.ts`  | Main-thread adapter. Holds `worker` / `linter` and wires the Vite hooks (`apply`, `configResolved`, `configureServer`, `buildStart`, `resolveId`, `load`, `transformIndexHtml`, `transform`, `buildEnd`, `closeBundle`). Batches the transform id with its watch files and runs the overlay handshake. | Vite plugin lifecycle, worker lifecycle, overlay handshake |
-| `worker.ts` | Worker adapter. Runs `lint`, `invalidate` and `remove` messages one at a time, answers `flush` after the queue drains, and forwards overlay payloads and errors to the main thread. Around 70 lines. | Node `worker_threads` only               |
-| `linter.ts` | The deep module. Owns `createLinter`, `filterResults` (pure, exported for testing), `OverlayManager`, `report`, `shouldIgnoreModule` (exported for testing) and every private collaborator.    | Stylelint only, no Vite or worker concepts |
-| `utils.ts`  | `getOptions`, which normalizes user options into defaults.                                                                                                                                    | The option shape only                    |
-| `client/`   | Browser side of the custom overlay. `preamble.ts` builds the inline bootstrap script; `runtime.ts` is a standalone ESM bundle (Shadow DOM, no imports) that renders the panel and answers the WebSocket handshake. | The DOM, the plugin's WebSocket events |
+| `worker.ts` | Worker adapter. Runs `lint`, `invalidate` and `remove` messages one at a time, answers `flush` after the queue drains, and forwards overlay payloads and errors to the main thread. Around 70 lines.                                                                                                   | Node `worker_threads` only                                 |
+| `linter.ts` | The deep module. Owns `createLinter`, `filterResults` (pure, exported for testing), `OverlayManager`, `report`, `shouldIgnoreModule` (exported for testing) and every private collaborator.                                                                                                            | Stylelint only, no Vite or worker concepts                 |
+| `utils.ts`  | `getOptions`, which normalizes user options into defaults.                                                                                                                                                                                                                                             | The option shape only                                      |
+| `client/`   | Browser side of the custom overlay. `preamble.ts` builds the inline bootstrap script; `runtime.ts` is a standalone ESM bundle (Shadow DOM, no imports) that renders the panel and answers the WebSocket handshake.                                                                                     | The DOM, the plugin's WebSocket events                     |
 
 ### Key design rules
 

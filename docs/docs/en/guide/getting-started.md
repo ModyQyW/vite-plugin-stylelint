@@ -22,14 +22,14 @@ npm install vite-plugin-stylelint -D
 
 `vite-plugin-stylelint` does not install or configure Stylelint for you. Install the Stylelint major you want, and the configs it needs.
 
-| Stylelint | Install                                     | Node.js                            |
-| --------- | ------------------------------------------- | ---------------------------------- |
-| 18        | `npm install stylelint@^18 -D`              | `^22.22.2 \|\| ^24.15.0 \|\| >=26` |
-| 17        | `npm install stylelint@^17 -D`              | `>=20.19.0`                        |
-| 16        | `npm install stylelint@^16 -D`              | `>=18.12.0`                        |
-| 15        | `npm install stylelint@^15 -D`              | `^14.13.1 \|\| >=16.0.0`           |
-| 14        | `npm install stylelint@^14 -D`              | `^12.20.0 \|\| ^14.13.1 \|\| >=16`  |
-| 13        | `npm install stylelint@^13 @types/stylelint@^13 -D` | `>=10.13.0`               |
+| Stylelint | Install                                             | Node.js                            |
+| --------- | --------------------------------------------------- | ---------------------------------- |
+| 18        | `npm install stylelint@^18 -D`                      | `^22.22.2 \|\| ^24.15.0 \|\| >=26` |
+| 17        | `npm install stylelint@^17 -D`                      | `>=20.19.0`                        |
+| 16        | `npm install stylelint@^16 -D`                      | `>=18.12.0`                        |
+| 15        | `npm install stylelint@^15 -D`                      | `^14.13.1 \|\| >=16.0.0`           |
+| 14        | `npm install stylelint@^14 -D`                      | `^12.20.0 \|\| ^14.13.1 \|\| >=16` |
+| 13        | `npm install stylelint@^13 @types/stylelint@^13 -D` | `>=10.13.0`                        |
 
 Stylelint 18 also needs configs that support it. `stylelint-config-recommended@^19` is one.
 
@@ -62,7 +62,11 @@ Thanks to [all contributors](https://github.com/ModyQyW/vite-plugin-stylelint/gr
 If this package is helpful to you, please consider [sponsoring](https://github.com/ModyQyW/sponsors). It keeps the project developed and maintained.
 
 <p align="center">
-  <a href="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg">
-    <img src="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg"/>
+  <a
+    href="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg"
+  >
+    <img
+      src="https://cdn.jsdelivr.net/gh/ModyQyW/sponsors/sponsorkit/sponsors.svg"
+    >
   </a>
 </p>
