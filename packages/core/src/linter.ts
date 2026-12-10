@@ -1,3 +1,4 @@
+import { isAbsolute, resolve } from "node:path";
 import { createFilter, normalizePath } from "@rollup/pluginutils";
 import pico from "picocolors";
 import type * as Vite from "vite";
@@ -70,6 +71,7 @@ export interface LinterAdapters {
 // stylelint options (cache, cacheLocation, fix, ...) stay in the spread.
 const getStylelintLinterOptions = (
   options: StylelintPluginOptions,
+  root?: string,
 ): StylelintLinterOptions => ({
   ...Object.fromEntries(
     Object.entries(options).filter(
@@ -80,6 +82,9 @@ const getStylelintLinterOptions = (
     ),
   ),
   allowEmptyInput: true,
+  // Stylelint resolves a `files` glob against `cwd`. Default it to the Vite
+  // root, the base of the plugin filter, so both select the same files.
+  ...(options.cwd === undefined && root !== undefined ? { cwd: root } : {}),
 });
 
 const initializeStylelint = async (options: StylelintPluginOptions) => {
@@ -299,16 +304,25 @@ export class OverlayManager {
 export function createLinter(
   options: StylelintPluginOptions,
   adapters?: LinterAdapters,
+  root?: string,
 ): Linter {
-  const filter = createFilter(options.include, options.exclude);
+  // A relative pattern resolves against the Vite root, or against
+  // `process.cwd()` when the caller has no root yet.
+  const filter = createFilter(options.include, options.exclude, {
+    resolve: root,
+  });
   // Stylelint writes fixes inside `lint()`, so filtering its results afterwards
   // is too late. A negated glob keeps an excluded file out of the scan, the
-  // report and the fix. Stylelint resolves a relative pattern against its `cwd`,
-  // which defaults to `process.cwd()`, the base `createFilter` uses.
+  // report and the fix.
+  const toScanPattern = (pattern: string) =>
+    options.cwd === undefined || root === undefined || isAbsolute(pattern)
+      ? pattern
+      : normalizePath(resolve(root, pattern));
   const fullScanFiles = [
-    ...[options.include].flat(),
-    ...[options.exclude].flat().map((pattern) => `!${pattern}`),
+    ...[options.include].flat().map(toScanPattern),
+    ...[options.exclude].flat().map((pattern) => `!${toScanPattern(pattern)}`),
   ];
+  const stylelintOptions = getStylelintLinterOptions(options, root);
   let stylelintInstance: StylelintInstance;
   let formatter: StylelintFormatter;
 
@@ -339,7 +353,7 @@ export function createLinter(
   ) => {
     await ready;
     const linterResult = await stylelintInstance.lint({
-      ...getStylelintLinterOptions(options),
+      ...stylelintOptions,
       files,
     });
     // A file scan with no result changes nothing. A full scan with no result

@@ -59,10 +59,12 @@
   },
   "dependencies": {
     "@rollup/pluginutils": "catalog:",
-    "debug": "catalog:"
+    "debug": "catalog:",
+    "picomatch": "catalog:"
   },
   "devDependencies": {
     "@types/debug": "catalog:",
+    "@types/picomatch": "catalog:",
     "picocolors": "catalog:",
     "postcss": "catalog:",
     "stylelint": "catalog:",

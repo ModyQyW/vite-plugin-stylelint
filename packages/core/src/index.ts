@@ -3,7 +3,7 @@ import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import debugWrap from "debug";
-import * as Vite from "vite";
+import type * as Vite from "vite";
 import { composePreambleCode } from "./client/preamble";
 import {
   PLUGIN_NAME,
@@ -20,7 +20,7 @@ import type {
   WorkerRequest,
   WorkerResponse,
 } from "./types";
-import { getOptions } from "./utils";
+import { getOptions, toRootFilterRegExps } from "./utils";
 
 const debug = debugWrap(PLUGIN_NAME);
 const __filename = fileURLToPath(import.meta.url);
@@ -119,6 +119,18 @@ export default function StylelintPlugin(
   let devServerRef: Vite.ViteDevServer | undefined;
   // Captured in configResolved; the custom overlay only applies in serve.
   let command: "serve" | "build" | undefined;
+  // Captured in configResolved; include/exclude and Stylelint resolve against it.
+  let resolvedRoot: string | undefined;
+  // The `transform` hook filter. Vite and Rolldown read it after
+  // `configResolved`, so that hook can replace the patterns for the Vite root.
+  // Until then, the patterns resolve against `process.cwd()`, as the linter does
+  // without a root.
+  const transformIdFilter: { include?: RegExp[]; exclude?: RegExp[] } = {};
+  const setTransformIdFilter = (root: string) => {
+    transformIdFilter.include = toRootFilterRegExps(options.include, root);
+    transformIdFilter.exclude = toRootFilterRegExps(options.exclude, root);
+  };
+  setTransformIdFilter(process.cwd());
 
   // Overlay handshake state, scoped per plugin instance.
   let runtimeLoaded = false;
@@ -228,6 +240,9 @@ export default function StylelintPlugin(
       // Resolve the logger and command early so hooks can use them. Vite 8's
       // Environment type has no `command` field; capture it from the config.
       ({ logger, command } = config);
+      // include/exclude and the Stylelint `cwd` resolve against the Vite root.
+      resolvedRoot = config.root;
+      setTransformIdFilter(config.root);
     },
     configureServer(server) {
       devServerRef = server;
@@ -281,7 +296,7 @@ export default function StylelintPlugin(
         }
         debug("Initialize worker");
         worker = new Worker(resolve(__dirname, `worker${ext}`), {
-          workerData: { options },
+          workerData: { options, root: resolvedRoot },
           // Worker stdout is a pipe, not a TTY, so picocolors/chalk disable color
           // at module load. Forward the main thread's color support so worker
           // output matches the main-thread path. Only force color when the main
@@ -309,13 +324,17 @@ export default function StylelintPlugin(
       // overlay is replaced. Build mode keeps native context.error (no adapter).
       const useCustomOverlayInServe =
         customOverlayEnabled && command === "serve";
-      linter = createLinter(options, {
-        emit: useCustomOverlayInServe ? makeEmit() : undefined,
-        onOverlayPayload: useCustomOverlayInServe
-          ? routeOverlayPayload
-          : undefined,
-        onError: reportError,
-      });
+      linter = createLinter(
+        options,
+        {
+          emit: useCustomOverlayInServe ? makeEmit() : undefined,
+          onOverlayPayload: useCustomOverlayInServe
+            ? routeOverlayPayload
+            : undefined,
+          onError: reportError,
+        },
+        resolvedRoot,
+      );
       // lint on start if needed
       if (options.lintOnStart) {
         debug("Lint on start");
@@ -368,26 +387,31 @@ export default function StylelintPlugin(
         },
       ];
     },
-    async transform(_, id) {
-      debug("==== transform hook ====");
-      debug(`id: ${id}`);
-      // @ts-expect-error It seems to be a bug of Rolldown's type definition.
-      const watchIds = this.getWatchFiles ? this.getWatchFiles() : [];
-      debug(`watchIds: ${watchIds}`);
-      const ids = [id, ...watchIds];
-      debug(`ids: ${ids}`);
-      // worker
-      if (options.lintInWorker) {
-        for (const watchedId of ids) {
-          worker?.postMessage({
-            type: "lint",
-            id: watchedId,
-          } satisfies WorkerRequest);
+    // The hook filter keeps the transform hook in Rust: the JavaScript side runs
+    // only for a matching module.
+    transform: {
+      filter: { id: transformIdFilter },
+      async handler(_, id) {
+        debug("==== transform hook ====");
+        debug(`id: ${id}`);
+        // @ts-expect-error It seems to be a bug of Rolldown's type definition.
+        const watchIds = this.getWatchFiles ? this.getWatchFiles() : [];
+        debug(`watchIds: ${watchIds}`);
+        const ids = [id, ...watchIds];
+        debug(`ids: ${ids}`);
+        // worker
+        if (options.lintInWorker) {
+          for (const watchedId of ids) {
+            worker?.postMessage({
+              type: "lint",
+              id: watchedId,
+            } satisfies WorkerRequest);
+          }
+          return;
         }
-        return;
-      }
-      // no worker
-      return await linter.lint(ids, this); // use transform hook context
+        // no worker
+        return await linter.lint(ids, this); // use transform hook context
+      },
     },
     closeBundle() {
       // Stop the degrade timer when the server closes.
@@ -418,20 +442,6 @@ export default function StylelintPlugin(
       }
     },
   };
-
-  // Compatibility with Vite versions that predate `withFilter`; the installed
-  // types always declare it, so the condition only matters against older peers.
-  // biome-ignore lint/suspicious/noUnnecessaryConditions: guards an older peer range.
-  if (Vite.withFilter) {
-    return Vite.withFilter(plugin, {
-      transform: {
-        id: {
-          include: options.include,
-          exclude: options.exclude,
-        },
-      },
-    });
-  }
 
   return plugin;
 }

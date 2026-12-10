@@ -111,7 +111,7 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
    *
    * The plugin always ignores the virtual module. You do not configure that here.
    *
-   * Relative patterns resolve against `process.cwd()`. The value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
+   * Relative patterns resolve against the Vite `root`, which defaults to `process.cwd()`. The value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
    *
    * A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes each pattern to Stylelint as a negated glob (`!pattern`). So the value must also be a glob that Stylelint understands. In every mode, a file that this value matches is neither reported nor fixed.
    *
@@ -119,7 +119,7 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
    *
    * 插件总是忽略虚拟模块。这里不用配置。
    *
-   * 相对模式按 `process.cwd()` 解析。选项值要符合 [Picomatch 4](https://github.com/micromatch/picomatch) 的写法。
+   * 相对模式按 Vite 的 `root` 解析，`root` 默认是 `process.cwd()`。选项值要符合 [Picomatch 4](https://github.com/micromatch/picomatch) 的写法。
    *
    * 全项目扫描时（开了 `lintOnStart`，或者关了 `lintDirtyOnly`），插件把每个模式加上 `!` 前缀传给 Stylelint。所以它还得是 Stylelint 认得的 glob。无论哪种模式，被这个选项值匹配到的文件既不会上报，也不会被修复。
    */
@@ -135,7 +135,7 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
   /**
    * The files to lint. Most projects never change it. Change it only when the `include` and `exclude` ranges overlap.
    *
-   * Relative patterns resolve against `process.cwd()`. Stylelint resolves the patterns of a full-project scan from its `cwd` option, which defaults to `process.cwd()`.
+   * Relative patterns resolve against the Vite `root`, which defaults to `process.cwd()`. Stylelint resolves the patterns of a full-project scan from its `cwd` option, which the plugin defaults to the Vite `root`.
    *
    * - The plugin selects modules with a [filter](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) built from `include` and `exclude`. So the value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
    * - A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes the value to [stylelint.lint](https://stylelint.io/user-guide/node-api/) as `files`. So the value must also be a glob that Stylelint understands. Stylelint 18 resolves globs with [tinyglobby](https://github.com/SuperchupuDev/tinyglobby).
@@ -144,7 +144,7 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
    *
    * 要校验的文件。大多数项目不用改它。只有 `include` 和 `exclude` 范围重合时才需要调整。
    *
-   * 相对模式按 `process.cwd()` 解析。全项目扫描时，Stylelint 从它的 `cwd` 选项解析模式，`cwd` 默认就是 `process.cwd()`。
+   * 相对模式按 Vite 的 `root` 解析，`root` 默认是 `process.cwd()`。全项目扫描时，Stylelint 从它的 `cwd` 选项解析模式，插件把 `cwd` 默认设成 Vite 的 `root`。
    *
    * - 插件用 `include` 和 `exclude` [创建一个过滤器](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) 来挑选模块。所以选项值要符合 [Picomatch 4](https://github.com/micromatch/picomatch) 的写法。
    * - 全项目扫描时（开了 `lintOnStart`，或者关了 `lintDirtyOnly`），插件把选项值作为 `files` 传给 [stylelint.lint](https://stylelint.io/user-guide/node-api/)。所以它还得是 Stylelint 认得的 glob。Stylelint 18 用 [tinyglobby](https://github.com/SuperchupuDev/tinyglobby) 解析 glob。

@@ -11,6 +11,7 @@ import type {
 const debug = debugWrap(`${PLUGIN_NAME}:worker`);
 
 const options = workerData.options as StylelintPluginOptions;
+const root = workerData.root as string | undefined;
 
 // Errors reach the main thread, which owns the logger. A failed Stylelint start
 // rejects every later lint with the same error object. Send that error one time.
@@ -37,7 +38,11 @@ const onOverlayPayload: OverlayPayloadSink | undefined = options.customOverlay
   : undefined;
 
 // Worker emits to stdout only — no Vite PluginContext available here.
-const linter = createLinter(options, { onOverlayPayload, onError: postError });
+const linter = createLinter(
+  options,
+  { onOverlayPayload, onError: postError },
+  root,
+);
 
 // Lint jobs run one at a time. The main thread sends a flush message in
 // `buildEnd` and stops the worker only after the reply, so no result is lost.
