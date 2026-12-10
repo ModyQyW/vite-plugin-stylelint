@@ -67,9 +67,9 @@ describe("toRootFilterRegExps", () => {
   });
 
   it("does not select a dependency file for a source pattern", () => {
-    expect(
-      hookFilter("src/**/*.css")("/repo/apps/web/node_modules/x/src/a.css"),
-    ).toBe(false);
+    expect(hookFilter("src/**/*.css")(`${root}/node_modules/x/src/a.css`)).toBe(
+      false,
+    );
   });
 
   it("escapes glob syntax in the root", () => {
