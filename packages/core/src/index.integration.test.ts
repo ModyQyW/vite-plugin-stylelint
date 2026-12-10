@@ -52,15 +52,13 @@ interface CallablePlugin {
 
 // Stylelint options shared by the overlay tests. An empty formatter keeps the
 // test output clean; the overlay reads the structured results, not the text.
-const overlayOptions = (root: string) => ({
+const overlayOptions = {
   cache: false,
   config: { rules: { "color-no-invalid-hex": true } },
   customOverlay: true,
-  cwd: root,
   formatter: () => "",
-  include: srcPattern(root),
   test: true,
-});
+};
 
 const makeProject = async (files: Record<string, string>) => {
   // Vite module ids use the real path. On macOS `tmpdir()` is a symlink under `/var`.
@@ -78,16 +76,51 @@ const makeProject = async (files: Record<string, string>) => {
   return dir;
 };
 
-// Relative patterns resolve against `process.cwd()`, which is the repo here.
-// An absolute pattern selects the files of the temp project.
-const srcPattern = (root: string) =>
-  normalizePath(path.join(root, "src/**/*.css"));
-
 afterEach(async () => {
   await Promise.all(
     createdDirs.map((dir) => rm(dir, { force: true, recursive: true })),
   );
   createdDirs.length = 0;
+});
+
+describe("plugin creation", () => {
+  it("accepts an empty include pattern", () => {
+    // The root is prefixed before `picomatch.makeRe`, which rejects an empty
+    // pattern.
+    expect(() =>
+      StylelintPlugin({ include: ["", "src/**/*.css"], test: true }),
+    ).not.toThrow();
+  });
+});
+
+describe("Vite build", () => {
+  it("lints the files under the Vite root with the default include", async () => {
+    // The cwd is this repository; a default include resolved from it would
+    // select nothing in the temp project and the build would pass silently.
+    const dir = await makeProject({
+      "src/main.js": 'import "./a.css";\n',
+      "src/a.css": "a {\n  color: #zzz;\n}\n",
+    });
+    await expect(
+      build({
+        build: {
+          rolldownOptions: { input: path.join(dir, "src/main.js") },
+          write: false,
+        },
+        configFile: false,
+        logLevel: "silent",
+        plugins: [
+          StylelintPlugin({
+            build: true,
+            cache: false,
+            config: { rules: { "color-no-invalid-hex": true } },
+            test: true,
+          }),
+        ],
+        root: dir,
+      }),
+    ).rejects.toThrow("color-no-invalid-hex");
+  });
 });
 
 describe("worker", () => {
@@ -108,9 +141,7 @@ describe("worker", () => {
           build: true,
           cache: false,
           config: { rules: { "color-hex-length": "short" } },
-          cwd: dir,
           fix: true,
-          include: srcPattern(dir),
           lintInWorker: true,
           test: true,
         }),
@@ -143,7 +174,6 @@ describe("worker", () => {
       plugins: [
         StylelintPlugin({
           build: true,
-          include: srcPattern(dir),
           lintInWorker: true,
           stylelintPath: path.join(dir, "missing-stylelint.mjs"),
           test: true,
@@ -173,7 +203,6 @@ describe("main thread", () => {
       customLogger: logger,
       plugins: [
         StylelintPlugin({
-          include: srcPattern(dir),
           stylelintPath: path.join(dir, "missing-stylelint.mjs"),
           test: true,
         }),
@@ -218,7 +247,7 @@ describe("custom overlay", () => {
   it("keeps a payload that arrives before the dev server", async () => {
     const root = await makeProject({ "src/a.css": "a { color: #zzz; }\n" });
     const plugin = StylelintPlugin({
-      ...overlayOptions(root),
+      ...overlayOptions,
       lintOnStart: true,
     }) as unknown as CallablePlugin;
     plugin.configResolved?.({
@@ -289,9 +318,7 @@ describe("custom overlay", () => {
 
   it("drops the overlay entry of a deleted file", async () => {
     const root = await makeProject({ "src/a.css": "a { color: #zzz; }\n" });
-    const plugin = StylelintPlugin(
-      overlayOptions(root),
-    ) as unknown as CallablePlugin;
+    const plugin = StylelintPlugin(overlayOptions) as unknown as CallablePlugin;
     plugin.configResolved?.({
       command: "serve",
       logger: createLogger("silent"),
@@ -304,7 +331,7 @@ describe("custom overlay", () => {
     handlers.get(WS_RUNTIME_LOADED_EVENT)?.();
 
     const file = normalizePath(path.join(root, "src/a.css"));
-    // Vite 6+ wraps the hook in `withFilter`, so it can be an object.
+    // The hook is an object with a filter and a handler.
     const { transform } = plugin;
     const runTransform =
       typeof transform === "function" ? transform : transform?.handler;
@@ -322,7 +349,7 @@ describe("custom overlay", () => {
     });
     // A dirty-only batch: a transform lints its module with its watch files.
     const plugin = StylelintPlugin({
-      ...overlayOptions(root),
+      ...overlayOptions,
       lintDirtyOnly: true,
     }) as unknown as CallablePlugin;
     plugin.configResolved?.({

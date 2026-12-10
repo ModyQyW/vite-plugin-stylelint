@@ -57,11 +57,13 @@ pnpm -C examples/react-ts run build   # needs `pnpm build` first, see below
 
 Vite runs `transform` hooks concurrently. The linter takes the `PluginContext` as an argument on every `lint`/`lintAll` call; a captured closure would be overwritten between concurrent lints and emit to the wrong module. The worker omits it entirely and emits to stdout.
 
-### Patterns resolve against `process.cwd()`
+### Patterns resolve against the Vite root
 
-`createFilter` in the linter and `Vite.withFilter` both resolve a relative pattern against `process.cwd()`. Stylelint resolves the `files` of a full-project scan from its `cwd` option, which defaults to `process.cwd()`. The three agree, so `index.ts` passes `include` and `exclude` to `withFilter` without change.
+`createLinter` takes the Vite root as its third argument and builds the module filter with `createFilter(include, exclude, { resolve: root })`. Stylelint resolves the `files` of a full-project scan from its `cwd` option, so the linter sets `cwd` to the root when the user did not set one. When the user did set `cwd`, the full scan resolves its patterns against the root first, because Stylelint would otherwise read them from that other base.
 
-Do not change this base in a minor or patch release. A different base changes which files a user's patterns select.
+This base is a breaking change: a project whose root differs from `process.cwd()` now selects a different set of files. Ship it with a major version.
+
+The `transform` hook filter is a different matcher: Vite resolves a plain string pattern against `process.cwd()`. `utils.ts#toRootFilterRegExps` compiles the patterns into regular expressions that carry the root, and `configResolved` replaces them. The hook filter then accepts exactly the modules that the linter filter accepts. Keep the two in step, or the hook skips a file the linter would accept.
 
 Stylelint writes fixes inside `lint()`, so filtering its results afterwards is too late. A full-project scan therefore passes every `exclude` pattern to Stylelint as a negated glob (`!pattern`), and an excluded file is neither reported nor rewritten.
 

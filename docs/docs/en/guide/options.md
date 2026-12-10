@@ -62,7 +62,7 @@ Whether to run Stylelint under `build`. See [Command Line Interface](https://vit
 
 The files to lint. Most projects never change it. Change it only when the `include` and `exclude` ranges overlap.
 
-Relative patterns resolve against `process.cwd()`. Stylelint resolves the patterns of a full-project scan from its `cwd` option, which defaults to `process.cwd()`.
+Relative patterns resolve against the Vite `root`, which defaults to `process.cwd()`. Stylelint resolves the patterns of a full-project scan from its `cwd` option, which the plugin defaults to the Vite `root`.
 
 - The plugin selects modules with a [filter](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) built from `include` and `exclude`. So the value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
 - A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes the value to [stylelint.lint](https://stylelint.io/user-guide/node-api/) as `files`. So the value must also be a glob that Stylelint understands. Stylelint 18 resolves globs with [tinyglobby](https://github.com/SuperchupuDev/tinyglobby).
@@ -78,7 +78,7 @@ The files not to lint. Most projects never change it. Change it only when the `i
 
 The plugin always ignores the virtual module. You do not configure that here.
 
-Relative patterns resolve against `process.cwd()`. The value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
+Relative patterns resolve against the Vite `root`, which defaults to `process.cwd()`. The value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
 
 A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes each pattern to Stylelint as a negated glob (`!pattern`). So the value must also be a glob that Stylelint understands. In every mode, a file that this value matches is neither reported nor fixed.
 

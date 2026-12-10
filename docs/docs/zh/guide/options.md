@@ -62,7 +62,7 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 要校验的文件。大多数项目不用改它。只有 `include` 和 `exclude` 范围重合时才需要调整。
 
-相对模式按 `process.cwd()` 解析。全项目扫描时，Stylelint 从它的 `cwd` 选项解析模式，`cwd` 默认就是 `process.cwd()`。
+相对模式按 Vite 的 `root` 解析，`root` 默认是 `process.cwd()`。全项目扫描时，Stylelint 从它的 `cwd` 选项解析模式，插件把 `cwd` 默认设成 Vite 的 `root`。
 
 - 插件用 `include` 和 `exclude` [创建一个过滤器](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) 来挑选模块。所以选项值要符合 [Picomatch 4](https://github.com/micromatch/picomatch) 的写法。
 - 全项目扫描时（开了 `lintOnStart`，或者关了 `lintDirtyOnly`），插件把选项值作为 `files` 传给 [stylelint.lint](https://stylelint.io/user-guide/node-api/)。所以它还得是 Stylelint 认得的 glob。Stylelint 18 用 [tinyglobby](https://github.com/SuperchupuDev/tinyglobby) 解析 glob。
@@ -78,7 +78,7 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 插件总是忽略虚拟模块。这里不用配置。
 
-相对模式按 `process.cwd()` 解析。选项值要符合 [Picomatch 4](https://github.com/micromatch/picomatch) 的写法。
+相对模式按 Vite 的 `root` 解析，`root` 默认是 `process.cwd()`。选项值要符合 [Picomatch 4](https://github.com/micromatch/picomatch) 的写法。
 
 全项目扫描时（开了 `lintOnStart`，或者关了 `lintDirtyOnly`），插件把每个模式加上 `!` 前缀传给 Stylelint。所以它还得是 Stylelint 认得的 glob。无论哪种模式，被这个选项值匹配到的文件既不会上报，也不会被修复。
 
