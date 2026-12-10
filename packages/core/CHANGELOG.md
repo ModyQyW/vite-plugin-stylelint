@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.4.1](https://github.com/ModyQyW/vite-plugin-stylelint/compare/v6.4.0...v6.4.1) (2026-12-10)
+
+### Bug Fixes
+
+* **core:** build the integration test glob with forward slashes ([51d7739](https://github.com/ModyQyW/vite-plugin-stylelint/commit/51d773996ff427ae7bfa580cc5368975a0fafde6)) - by @ModyQyW
+* **core:** keep excluded files out of full-project scans ([2fe33b2](https://github.com/ModyQyW/vite-plugin-stylelint/commit/2fe33b2f686e872ada69b396ea220c6a96db0f9a)) - by @ModyQyW
+* **core:** keep the overlay in step with the files on disk ([5a533cb](https://github.com/ModyQyW/vite-plugin-stylelint/commit/5a533cb19f7048411142be78c168c1fcf736ecae)) - by @ModyQyW
+* **core:** keep the severity of each message in the overlay ([62c2652](https://github.com/ModyQyW/vite-plugin-stylelint/commit/62c2652e3269272271a9fa02d1c42ac44e1e1b60)) - by @ModyQyW
+* **core:** let the worker finish its lint jobs before the build ends ([78246de](https://github.com/ModyQyW/vite-plugin-stylelint/commit/78246de1ebc866f654b092bd2f86a7c5eae9f387)) - by @ModyQyW
+* **core:** make the overlay badge a button and check the overlay options ([d52da47](https://github.com/ModyQyW/vite-plugin-stylelint/commit/d52da47ba2f4d2f24caa70bb1cc416c168a302d8)) - by @ModyQyW
+* **core:** report a Stylelint start failure ([c62f0b5](https://github.com/ModyQyW/vite-plugin-stylelint/commit/c62f0b5752d65743a629e97716d6ce9a8b143915)) - by @ModyQyW
+
+### Performance Improvements
+
+* **core:** share one full-project scan per build ([6820038](https://github.com/ModyQyW/vite-plugin-stylelint/commit/682003811031693d45d76454e56ceeb64327cac3)) - by @ModyQyW
+
 ## [6.4.0](https://github.com/ModyQyW/vite-plugin-stylelint/compare/v6.3.0...v6.4.0) (2026-11-12)
 
 ### Features
