@@ -63,7 +63,7 @@ Vite runs `transform` hooks concurrently. The linter takes the `PluginContext` a
 
 This base is a breaking change: a project whose root differs from `process.cwd()` now selects a different set of files. Ship it with a major version.
 
-The `transform` hook filter is a different matcher: Vite resolves a plain string pattern against `process.cwd()`. `utils.ts#toRootFilterRegExps` compiles the patterns into regular expressions that carry the root, and `configResolved` replaces them. The hook filter then accepts exactly the modules that the linter filter accepts. Keep the two in step, or the hook skips a file the linter would accept.
+The `transform` hook filter is a different matcher: Vite resolves a plain string pattern against `process.cwd()`. `utils.ts#toRootFilterRegExps` compiles the patterns into regular expressions that carry the root, and `configResolved` replaces them. The linter filter is built from the same expressions, so both filters accept exactly the same modules. Each expression ends with an optional query (`(?:\?.*)?$`). Vite adds a query to many style ids (`a.css?inline`, `App.vue?type=style`); without that suffix, both filters skip those modules. `utils.test.ts` and the `Vite build` tests in `index.integration.test.ts` cover this.
 
 Stylelint writes fixes inside `lint()`, so filtering its results afterwards is too late. A full-project scan therefore passes every `exclude` pattern to Stylelint as a negated glob (`!pattern`), and an excluded file is neither reported nor rewritten.
 

@@ -67,6 +67,8 @@ Relative patterns resolve against the Vite `root`, which defaults to `process.cw
 - The plugin selects modules with a [filter](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) built from `include` and `exclude`. So the value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
 - A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes the value to [stylelint.lint](https://stylelint.io/user-guide/node-api/) as `files`. So the value must also be a glob that Stylelint understands. Stylelint 18 resolves globs with [tinyglobby](https://github.com/SuperchupuDev/tinyglobby).
 
+When the path of a module id matches, the filter also accepts the id with a query after it. So `src/**/*.css` also selects `src/a.css?inline`, and `src/**/*.vue` also selects `src/App.vue?type=style`.
+
 Do not start a pattern with `!`. The filter does not support a negated pattern. Put the file in `exclude` instead.
 
 ### `exclude`

@@ -19,6 +19,7 @@ import type {
   StylelintPluginOptions,
   TextType,
 } from "./types";
+import { toRootFilterRegExps } from "./utils";
 
 // `context` is a per-call parameter rather than a captured closure because Vite
 // runs transform hooks concurrently: a shared context would be overwritten between
@@ -306,11 +307,14 @@ export function createLinter(
   adapters?: LinterAdapters,
   root?: string,
 ): Linter {
-  // A relative pattern resolves against the Vite root, or against
-  // `process.cwd()` when the caller has no root yet.
-  const filter = createFilter(options.include, options.exclude, {
-    resolve: root,
-  });
+  // The hook filter uses the same expressions, so both accept the same modules,
+  // with or without a query. Without a root, patterns resolve against
+  // `process.cwd()`.
+  const filterBase = root ?? process.cwd();
+  const filter = createFilter(
+    toRootFilterRegExps(options.include, filterBase),
+    toRootFilterRegExps(options.exclude, filterBase),
+  );
   // Stylelint writes fixes inside `lint()`, so filtering its results afterwards
   // is too late. A negated glob keeps an excluded file out of the scan, the
   // report and the fix.

@@ -49,28 +49,38 @@ export const getOptions = ({
 // pattern, so that the root path is not read as glob syntax.
 const GLOB_SYNTAX = /[-^$*+?.()|[\]{}]/gu;
 
+// The end anchor of a compiled pattern. It is not escaped.
+const END_ANCHOR = /(?<!\\)\$$/u;
+
 /**
- * Compile `include`/`exclude` into the regular expressions of the `transform`
- * hook filter, resolved against the Vite root.
+ * Compile `include`/`exclude` into regular expressions resolved against the
+ * Vite root. The linter filter and the `transform` hook filter both use them, so
+ * the two accept the same modules.
  *
- * Vite resolves a plain string pattern against `process.cwd()`, but the linter
- * filter resolves it against the Vite root. On a project whose root differs from
- * the working directory, the two disagree and the hook skips files the linter
- * would accept. A regular expression carries the base itself, so the hook filter
- * accepts exactly the modules that the linter filter accepts.
+ * A plain string pattern does not work here. Vite resolves it against
+ * `process.cwd()`, not against the root.
+ *
+ * A module id can have a query (`a.css?inline`, `App.vue?type=style`). Each
+ * expression accepts an optional query after the path, so the pattern selects
+ * the file with or without a query.
  *
  * Keep this function in step with `getMatcherString` in `createFilter`.
  */
-export const toRootFilterRegExps = (patterns: FilterPattern, root: string) => {
+export const toRootFilterRegExps = (
+  patterns: FilterPattern,
+  root: string,
+): RegExp[] => {
   const base = normalizePath(resolve(root)).replace(GLOB_SYNTAX, "\\$&");
-  return [patterns]
-    .flat()
-    .map((pattern) =>
-      picomatch.makeRe(
-        isAbsolute(pattern) || pattern.startsWith("**")
-          ? normalizePath(pattern)
-          : posix.join(base, normalizePath(pattern)),
-        { dot: true },
-      ),
+  return [patterns].flat().map((pattern) => {
+    const { source, flags } = picomatch.makeRe(
+      isAbsolute(pattern) || pattern.startsWith("**")
+        ? normalizePath(pattern)
+        : posix.join(base, normalizePath(pattern)),
+      { dot: true },
     );
+    return new RegExp(
+      source.replace(END_ANCHOR, String.raw`(?:\?.*)?$`),
+      flags,
+    );
+  });
 };

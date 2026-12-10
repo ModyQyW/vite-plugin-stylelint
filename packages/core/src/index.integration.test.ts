@@ -121,6 +121,50 @@ describe("Vite build", () => {
       }),
     ).rejects.toThrow("color-no-invalid-hex");
   });
+
+  // Vite adds a query to a style module id. The hook filter and the linter
+  // filter must still select the file.
+  it.each([
+    ["a CSS module with ?inline", 'import "./a.css?inline";\n', []],
+    [
+      "a Vue style block with ?type=style",
+      // A query that does not end in a style extension.
+      'import "./App.vue?type=style";\n',
+      // Stands in for @vitejs/plugin-vue, which serves the style block.
+      [
+        {
+          name: "fake-sfc",
+          load: (id: string) => (id.includes(".vue?") ? "" : undefined),
+        },
+      ],
+    ],
+  ])("lints %s", async (_, main, plugins) => {
+    const dir = await makeProject({
+      "src/main.js": main,
+      "src/a.css": "a {\n  color: #zzz;\n}\n",
+      "src/App.vue": "a {\n  color: #zzz;\n}\n",
+    });
+    await expect(
+      build({
+        build: {
+          rolldownOptions: { input: path.join(dir, "src/main.js") },
+          write: false,
+        },
+        configFile: false,
+        logLevel: "silent",
+        plugins: [
+          ...plugins,
+          StylelintPlugin({
+            build: true,
+            cache: false,
+            config: { rules: { "color-no-invalid-hex": true } },
+            test: true,
+          }),
+        ],
+        root: dir,
+      }),
+    ).rejects.toThrow("color-no-invalid-hex");
+  });
 });
 
 describe("worker", () => {
