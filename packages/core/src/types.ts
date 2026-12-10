@@ -1,9 +1,8 @@
-import type { CreateFilter } from "@rollup/pluginutils";
 import type * as Stylelint from "stylelint";
 import type stylelint from "stylelint";
 
 export type FilterPattern = string | string[];
-export type Filter = ReturnType<CreateFilter>;
+export type Filter = (id: string) => boolean;
 
 export type StylelintLinterOptions = Partial<Stylelint.LinterOptions>;
 export type StylelintInstance = typeof stylelint;

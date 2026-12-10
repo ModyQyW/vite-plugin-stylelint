@@ -1,6 +1,6 @@
 import { isAbsolute, posix, resolve } from "node:path";
-import { normalizePath } from "@rollup/pluginutils";
 import picomatch from "picomatch";
+import { normalizePath } from "vite";
 import type {
   FilterPattern,
   StylelintPluginOptions,

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
-import debugWrap from "debug";
+import { createDebug } from "obug";
 import type * as Vite from "vite";
 import { composePreambleCode } from "./client/preamble";
 import {
@@ -12,7 +12,8 @@ import {
   WS_OVERLAY_EVENT,
   WS_RUNTIME_LOADED_EVENT,
 } from "./constants";
-import { createLinter, type EmitFn, type Linter } from "./linter";
+import type { EmitFn, Linter } from "./linter";
+import { createLinter } from "./linter";
 import type {
   CustomOverlayOptions,
   OverlayPayload,
@@ -22,7 +23,7 @@ import type {
 } from "./types";
 import { getOptions, toRootFilterRegExps } from "./utils";
 
-const debug = debugWrap(PLUGIN_NAME);
+const debug = createDebug(PLUGIN_NAME);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const ext = extname(__filename);

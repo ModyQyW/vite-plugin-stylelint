@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { createFilter, normalizePath } from "@rollup/pluginutils";
+import { createFilter, normalizePath } from "vite";
 import { describe, expect, it } from "vitest";
 import { toRootFilterRegExps } from "./utils";
 

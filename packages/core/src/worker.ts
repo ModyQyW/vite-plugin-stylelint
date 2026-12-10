@@ -1,14 +1,15 @@
 import { parentPort, workerData } from "node:worker_threads";
-import debugWrap from "debug";
+import { createDebug } from "obug";
 import { PLUGIN_NAME } from "./constants";
-import { createLinter, type OverlayPayloadSink } from "./linter";
+import type { OverlayPayloadSink } from "./linter";
+import { createLinter } from "./linter";
 import type {
   StylelintPluginOptions,
   WorkerRequest,
   WorkerResponse,
 } from "./types";
 
-const debug = debugWrap(`${PLUGIN_NAME}:worker`);
+const debug = createDebug(`${PLUGIN_NAME}:worker`);
 
 const options = workerData.options as StylelintPluginOptions;
 const root = workerData.root as string | undefined;

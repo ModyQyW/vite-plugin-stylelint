@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { normalizePath } from "@rollup/pluginutils";
+import { normalizePath } from "vite";
 import { afterEach, describe, expect, it } from "vitest";
 import { createLinter } from "./linter";
 import { getOptions } from "./utils";

@@ -16,7 +16,7 @@
   "sideEffects": false,
   "type": "module",
   "scripts": {
-    "build": "rimraf packages/*/dist --glob && pnpm -r --filter=./packages/* run build && pnpm -r run build-post",
+    "build": "rimraf packages/*/dist --glob && pnpm -r --filter=./packages/* run build",
     "check": "ultracite check",
     "dev": "pnpm -r --filter=./packages/* --parallel run dev",
     "docs:build": "pnpm -C docs run build",

@@ -10,8 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { normalizePath } from "@rollup/pluginutils";
-import { build, createLogger, createServer } from "vite";
+import { build, createLogger, createServer, normalizePath } from "vite";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { WS_OVERLAY_EVENT, WS_RUNTIME_LOADED_EVENT } from "./constants";
 import type StylelintPluginFactory from "./index";

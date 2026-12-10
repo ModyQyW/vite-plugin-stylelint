@@ -1,7 +1,7 @@
 import { isAbsolute, resolve } from "node:path";
-import { createFilter, normalizePath } from "@rollup/pluginutils";
 import pico from "picocolors";
 import type * as Vite from "vite";
+import { createFilter, normalizePath } from "vite";
 import {
   COLOR_MAPPING,
   PLUGIN_NAME,

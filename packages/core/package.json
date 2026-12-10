@@ -24,49 +24,30 @@
     "email": "wurui.dev@gmail.com",
     "url": "https://modyqyw.top"
   },
+  "sideEffects": false,
   "type": "module",
   "exports": {
     ".": {
-      "import": {
-        "type": "./dist/index.d.mts",
-        "default": "./dist/index.mjs"
-      },
-      "require": {
-        "type": "./dist/index.d.cts",
-        "default": "./dist/index.cjs"
-      }
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
     }
   },
-  "main": "./dist/index.cjs",
-  "module": "./dist/index.mjs",
   "types": "./dist/index.d.mts",
-  "typesVersions": {
-    "*": {
-      "*": [
-        "./dist/*",
-        "./dist/index.d.mts"
-      ]
-    }
-  },
   "files": [
     "dist"
   ],
   "scripts": {
     "build": "tsdown",
-    "build-post": "exit 0",
     "dev": "tsdown --watch",
     "prepublishOnly": "pnpm build"
   },
   "dependencies": {
-    "@rollup/pluginutils": "catalog:",
-    "debug": "catalog:",
+    "obug": "catalog:",
     "picomatch": "catalog:"
   },
   "devDependencies": {
-    "@types/debug": "catalog:",
     "@types/picomatch": "catalog:",
     "picocolors": "catalog:",
-    "postcss": "catalog:",
     "stylelint": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
@@ -74,30 +55,12 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "@types/stylelint": "^13.0.0",
-    "postcss": "^7.0.0 || ^8.0.0",
-    "rolldown": "^1.0.0-0 || ^1.0.0",
-    "rollup": "^2.0.0 || ^3.0.0 || ^4.0.0",
-    "stylelint": "^13.0.0 || ^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0 || ^18.0.0",
-    "vite": "^2.0.0 || ^3.0.0 || ^4.0.0 || ^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0"
-  },
-  "peerDependenciesMeta": {
-    "@types/stylelint": {
-      "optional": true
-    },
-    "postcss": {
-      "optional": true
-    },
-    "rolldown": {
-      "optional": true
-    },
-    "rollup": {
-      "optional": true
-    }
+    "stylelint": "^18.0.0",
+    "vite": "^8.0.0"
   },
   "packageManager": "pnpm@12.18.0",
   "engines": {
-    "node": ">=18"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "publishConfig": {
     "access": "public",
