@@ -3,6 +3,19 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [7.0.0](https://github.com/ModyQyW/vite-plugin-stylelint/compare/v6.4.1...v7.0.0) (2026-12-10)
+
+### ⚠ BREAKING CHANGES
+
+* **core:** publish an ESM-only package for Vite 8 and Stylelint 18
+* **core:** resolve the include and exclude patterns against the Vite root
+
+### Features
+
+* **core:** accept a query suffix in the module filters ([27ccf7b](https://github.com/ModyQyW/vite-plugin-stylelint/commit/27ccf7b3b439a139f816c545420c60d626c53e38)) - by @ModyQyW
+* **core:** publish an ESM-only package for Vite 8 and Stylelint 18 ([5d68c5f](https://github.com/ModyQyW/vite-plugin-stylelint/commit/5d68c5f00f2c71febeaaf0d5e0a8ef3c35e6d547)) - by @ModyQyW
+* **core:** resolve the include and exclude patterns against the Vite root ([5b8c35d](https://github.com/ModyQyW/vite-plugin-stylelint/commit/5b8c35d1deea0e1498fbc4caff70523a75a662fd)) - by @ModyQyW
+
 ## [6.4.1](https://github.com/ModyQyW/vite-plugin-stylelint/compare/v6.4.0...v6.4.1) (2026-12-10)
 
 ### Features
