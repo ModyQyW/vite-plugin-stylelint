@@ -25,7 +25,7 @@ English | [简体中文](./README.zh-CN.md)
 
 ## Introduction
 
-Stylelint plugin for Vite. Supports Vite v2 to v8 and Stylelint v13 to v18. Requires `node>=18`.
+Stylelint plugin for Vite. Supports Vite v8 and Stylelint v18. Requires `node ^20.19.0 || >=22.12.0`. The package is ESM only.
 
 See the [documentation](https://vite-plugin-stylelint.modyqyw.top/) for usage, options and examples.
 
@@ -37,67 +37,13 @@ See the [documentation](https://vite-plugin-stylelint.modyqyw.top/) for usage, o
 npm install vite-plugin-stylelint -D
 ```
 
-`vite-plugin-stylelint` does not install or configure Stylelint for you. Install the Stylelint major you want; each one has its own Node.js requirement, listed in the [getting started guide](https://vite-plugin-stylelint.modyqyw.top/guide/getting-started).
-
-<details>
-
-<summary>Stylelint v18</summary>
+`vite-plugin-stylelint` does not install or configure Stylelint for you. Install Stylelint v18.
 
 ```sh
 npm install stylelint@^18 -D
 ```
 
-</details>
-
-<details>
-
-<summary>Stylelint v17</summary>
-
-```sh
-npm install stylelint@^17 -D
-```
-
-</details>
-
-<details>
-
-<summary>Stylelint v16</summary>
-
-```sh
-npm install stylelint@^16 -D
-```
-
-</details>
-
-<details>
-
-<summary>Stylelint v15</summary>
-
-```sh
-npm install stylelint@^15 -D
-```
-
-</details>
-
-<details>
-
-<summary>Stylelint v14</summary>
-
-```sh
-npm install stylelint@^14 -D
-```
-
-</details>
-
-<details>
-
-<summary>Stylelint v13</summary>
-
-```sh
-npm install stylelint@^13 @types/stylelint@^13 -D
-```
-
-</details>
+Stylelint 18 needs configs that support it. `stylelint-config-recommended@^19` is one.
 
 ## Usage
 

@@ -25,7 +25,7 @@
 
 ## 介绍
 
-Vite 的 Stylelint 插件。支持 Vite v2 到 v8，以及 Stylelint v13 到 v18。要求 `node>=18`。
+Vite 的 Stylelint 插件。支持 Vite v8 和 Stylelint v18。要求 `node ^20.19.0 || >=22.12.0`。这个包只提供 ESM。
 
 用法、选项和示例见[文档](https://vite-plugin-stylelint.modyqyw.top/)。
 
@@ -37,67 +37,13 @@ Vite 的 Stylelint 插件。支持 Vite v2 到 v8，以及 Stylelint v13 到 v18
 npm install vite-plugin-stylelint -D
 ```
 
-`vite-plugin-stylelint` 不会替你安装和配置 Stylelint。你需要自己安装想要使用的 Stylelint 主版本；各个版本对 Node.js 的要求见[起步](https://vite-plugin-stylelint.modyqyw.top/zh/guide/getting-started)。
-
-<details>
-
-<summary>Stylelint v18</summary>
+`vite-plugin-stylelint` 不会替你安装和配置 Stylelint。你需要自己安装 Stylelint v18。
 
 ```sh
 npm install stylelint@^18 -D
 ```
 
-</details>
-
-<details>
-
-<summary>Stylelint v17</summary>
-
-```sh
-npm install stylelint@^17 -D
-```
-
-</details>
-
-<details>
-
-<summary>Stylelint v16</summary>
-
-```sh
-npm install stylelint@^16 -D
-```
-
-</details>
-
-<details>
-
-<summary>Stylelint v15</summary>
-
-```sh
-npm install stylelint@^15 -D
-```
-
-</details>
-
-<details>
-
-<summary>Stylelint v14</summary>
-
-```sh
-npm install stylelint@^14 -D
-```
-
-</details>
-
-<details>
-
-<summary>Stylelint v13</summary>
-
-```sh
-npm install stylelint@^13 @types/stylelint@^13 -D
-```
-
-</details>
+Stylelint 18 需要支持它的配置包。`stylelint-config-recommended@^19` 就是其中一个。
 
 ## 使用
 

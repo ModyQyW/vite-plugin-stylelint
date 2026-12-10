@@ -64,10 +64,11 @@ The files to lint. Most projects never change it. Change it only when the `inclu
 
 Relative patterns resolve against the Vite `root`, which defaults to `process.cwd()`. Stylelint resolves the patterns of a full-project scan from its `cwd` option, which the plugin defaults to the Vite `root`.
 
-- The plugin selects modules with a [filter](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) built from `include` and `exclude`. So the value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
-- A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes the value to [stylelint.lint](https://stylelint.io/user-guide/node-api/) as `files`. So the value must also be a glob that Stylelint understands. Stylelint 18 resolves globs with [tinyglobby](https://github.com/SuperchupuDev/tinyglobby).
+- The plugin selects modules with [Vite's `createFilter`](https://vite.dev/guide/api-plugin#filtering-include-exclude-pattern), built from `include` and `exclude`. The value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
+- Vite normalizes a module id to forward slashes before it tests the id ([path normalization](https://vite.dev/guide/api-plugin#path-normalization)). Write the patterns with forward slashes, also on Windows.
+- A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes the value to [stylelint.lint](https://stylelint.io/user-guide/node-api/) as `files`. The value must also be a glob that Stylelint understands. Stylelint 18 resolves globs with [tinyglobby](https://github.com/SuperchupuDev/tinyglobby).
 
-When the path of a module id matches, the filter also accepts the id with a query after it. So `src/**/*.css` also selects `src/a.css?inline`, and `src/**/*.vue` also selects `src/App.vue?type=style`.
+The filter accepts a module id with a query after the path. So `src/**/*.css` also selects `src/a.css?inline`, and `src/**/*.vue` also selects `src/App.vue?type=style`.
 
 Do not start a pattern with `!`. The filter does not support a negated pattern. Put the file in `exclude` instead.
 

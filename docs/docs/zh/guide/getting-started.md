@@ -1,14 +1,16 @@
 ---
-description: "安装 vite-plugin-stylelint，在 vite.config.ts 里注册，并选好和项目匹配的 Stylelint 主版本与 Node.js 版本。"
+description: "安装 vite-plugin-stylelint，在 vite.config.ts 里注册，并确认项目使用的 Node.js 版本。"
 ---
 
 # 起步
 
 ## 总览
 
-`vite-plugin-stylelint` 在 Vite 里运行 Stylelint。支持 Vite v2 到 v8，以及 Stylelint v13 到 v18。
+`vite-plugin-stylelint` 在 Vite 里运行 Stylelint。支持 Vite v8 和 Stylelint v18。
 
-插件本身要求 Node.js 18 或更新版本。各个 Stylelint 主版本对 Node.js 的要求不一样，见下面的表格。
+插件要求 Node.js `^20.19.0 || >=22.12.0`，和 Vite 8 相同。Stylelint 18 要求 Node.js `^22.22.2 || ^24.15.0 || >=26`。
+
+这个包只提供 ESM，没有 CommonJS 入口。
 
 > 如果是 Nuxt 项目，请使用 [@nuxtjs/stylelint-module](https://github.com/nuxt-modules/stylelint)。
 
@@ -20,20 +22,13 @@ description: "安装 vite-plugin-stylelint，在 vite.config.ts 里注册，并�
 npm install vite-plugin-stylelint -D
 ```
 
-`vite-plugin-stylelint` 不会替你安装和配置 Stylelint。你需要自己安装想要使用的 Stylelint 主版本，以及它依赖的配置包。
+`vite-plugin-stylelint` 不会替你安装和配置 Stylelint。你需要自己安装 Stylelint v18 和它依赖的配置包。
 
-| Stylelint | 安装命令                                            | Node.js                            |
-| --------- | --------------------------------------------------- | ---------------------------------- |
-| 18        | `npm install stylelint@^18 -D`                      | `^22.22.2 \|\| ^24.15.0 \|\| >=26` |
-| 17        | `npm install stylelint@^17 -D`                      | `>=20.19.0`                        |
-| 16        | `npm install stylelint@^16 -D`                      | `>=18.12.0`                        |
-| 15        | `npm install stylelint@^15 -D`                      | `^14.13.1 \|\| >=16.0.0`           |
-| 14        | `npm install stylelint@^14 -D`                      | `^12.20.0 \|\| ^14.13.1 \|\| >=16` |
-| 13        | `npm install stylelint@^13 @types/stylelint@^13 -D` | `>=10.13.0`                        |
+```sh
+npm install stylelint@^18 -D
+```
 
-Stylelint 18 还需要支持它的配置包。`stylelint-config-recommended@^19` 就是其中一个。
-
-有些社区配置包仍然只支持 Stylelint 17，`stylelint-config-recommended-scss` 是其中之一。
+Stylelint 18 需要支持它的配置包。`stylelint-config-recommended@^19` 就是其中一个。
 
 ## 使用
 

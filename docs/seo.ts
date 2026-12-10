@@ -75,7 +75,7 @@ function structuredData(route: SeoRoute): object[] {
         description,
         url,
         applicationCategory: "DeveloperApplication",
-        operatingSystem: "Node.js 18 or later",
+        operatingSystem: "Node.js 20.19 or later",
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
         sameAs: [PACKAGE.repo, PACKAGE.npm],
       },

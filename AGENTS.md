@@ -4,18 +4,18 @@ A Vite plugin that runs Stylelint against the modules Vite processes. Published 
 
 ## Project
 
-- **Runtime.** Repo toolchain needs Node `^22.22.2 || >=24.15.0` (root `engines`); `.node-version` is `24` and CI tests 22, 24 and 26. The published package declares `engines.node: ">=18"` because it still works with Stylelint 13–16 — do not raise that floor to match the toolchain.
+- **Runtime.** Repo toolchain needs Node `^22.22.2 || >=24.15.0` (root `engines`); `.node-version` is `24` and CI tests 22, 24 and 26. The published package declares `engines.node: "^20.19.0 || >=22.12.0"`, the same range as Vite 8. Stylelint 18 needs a newer Node, but that is the user's install choice.
 - **Package manager.** pnpm 12, pinned by `packageManager: pnpm@12.18.0`; `preinstall` runs `only-allow pnpm`. Settings live in `pnpm-workspace.yaml`, not `.npmrc` (pnpm 12 reads only auth, registry, TLS, proxy and `local-address` from `.npmrc`).
 - **Dependency versions.** Every `dependencies`/`devDependencies` entry is written as `catalog:` (peer ranges and `workspace:*` are the exceptions). Bump the version in the `catalog:` map of `pnpm-workspace.yaml`; editing a member's `package.json` version string breaks the convention.
-- **Build.** tsdown emits two entries from `packages/core/tsdown.config.ts`: `index.ts` + `worker.ts` as ESM and CJS with `.d.mts`/`.d.cts`, and `client/runtime.ts` as a browser-only ESM bundle (`dist/client-runtime.js`, no types) that `index.ts` inlines via `readFileSync`. The public entry is dual: `exports["."].import` (ESM) and `exports["."].require` (CJS), each with its own types file.
-- **Peer dependencies** (`packages/core`): `stylelint ^13 || ^14 || ^15 || ^16 || ^17 || ^18`, `vite ^2 … ^8`, plus optional `@types/stylelint`, `postcss`, `rollup`, `rolldown`. Widening a peer range is a user-facing change.
+- **Build.** tsdown emits two entries from `packages/core/tsdown.config.ts`: `index.ts` + `worker.ts` as ESM only (`.mjs` plus one `.d.mts`), and `client/runtime.ts` as a browser-only ESM bundle (`dist/client-runtime.js`, no types) that `index.ts` inlines via `readFileSync`. The public entry is ESM only: `exports["."].types` and `exports["."].default`. There is no CommonJS entry.
+- **Peer dependencies** (`packages/core`): `stylelint ^18`, `vite ^8`. There are no optional peers. Narrowing a peer range is a user-facing change.
 - **Workspace.** `docs`, `packages/*`, `examples/*`. Only `packages/core` is published; `docs` and `examples/react-ts` are private. `dist/` is git-ignored and never committed.
 
 ## Commands
 
 ```bash
 pnpm install           # workspace install; pnpm 12 verifies the lockfile against supply-chain policy
-pnpm build             # rimraf packages/*/dist, then tsdown per package, then build-post
+pnpm build             # rimraf packages/*/dist, then tsdown per package
 pnpm dev               # tsdown --watch for packages/* — required while working on an example
 pnpm test              # vitest run (no config file; picks up **/*.test.ts)
 pnpm test:coverage     # same, with @vitest/coverage-v8
@@ -31,16 +31,16 @@ pnpm -C examples/react-ts run build   # needs `pnpm build` first, see below
 
 ## Architecture
 
-| Module | Role |
-| --- | --- |
-| `packages/core/src/index.ts` | The Vite plugin object. Wires `apply`, `configResolved`, `configureServer`, `buildStart`, `resolveId`, `load`, `transformIndexHtml`, `transform`, `buildEnd` and `closeBundle`; owns the overlay handshake state and the worker instance. |
-| `packages/core/src/linter.ts` | The deep module. `createLinter(options, adapters)` returns `{ invalidate, lint, lintAll, remove }`; also exports `filterResults`, `buildOverlayPayload`, `OverlayManager`, `shouldIgnoreModule` for testing. Knows Stylelint plus the Vite plugin-context type; no Vite hooks. |
-| `packages/core/src/worker.ts` | Worker adapter, around 70 lines. Runs `lint`, `invalidate` and `remove` messages one at a time, answers `flush` after the queue drains, and posts overlay payloads and errors to the main thread. It sends a repeated error object one time. |
-| `packages/core/src/client/preamble.ts` | Builds the inline `<script>` that imports the runtime virtual module and calls `inject()`. |
-| `packages/core/src/client/runtime.ts` | Browser side of the custom overlay. Standalone ESM, Shadow DOM, zero imports at runtime. |
-| `packages/core/src/types.ts` | Public option types. JSDoc here is bilingual (English block, then Chinese) and is the source the docs site mirrors. |
-| `packages/core/src/constants.ts` | Plugin name, Stylelint severity strings, WebSocket event names, virtual module IDs, `PLUGIN_OPTION_KEYS`. |
-| `packages/core/src/utils.ts` | `getOptions`, which turns user options into the fully-defaulted shape. |
+| Module                                 | Role                                                                                                                                                                                                                                                                           |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/core/src/index.ts`           | The Vite plugin object. Wires `apply`, `configResolved`, `configureServer`, `buildStart`, `resolveId`, `load`, `transformIndexHtml`, `transform`, `buildEnd` and `closeBundle`; owns the overlay handshake state and the worker instance.                                      |
+| `packages/core/src/linter.ts`          | The deep module. `createLinter(options, adapters)` returns `{ invalidate, lint, lintAll, remove }`; also exports `filterResults`, `buildOverlayPayload`, `OverlayManager`, `shouldIgnoreModule` for testing. Knows Stylelint plus the Vite plugin-context type; no Vite hooks. |
+| `packages/core/src/worker.ts`          | Worker adapter, around 70 lines. Runs `lint`, `invalidate` and `remove` messages one at a time, answers `flush` after the queue drains, and posts overlay payloads and errors to the main thread. It sends a repeated error object one time.                                   |
+| `packages/core/src/client/preamble.ts` | Builds the inline `<script>` that imports the runtime virtual module and calls `inject()`.                                                                                                                                                                                     |
+| `packages/core/src/client/runtime.ts`  | Browser side of the custom overlay. Standalone ESM, Shadow DOM, zero imports at runtime.                                                                                                                                                                                       |
+| `packages/core/src/types.ts`           | Public option types. JSDoc here is bilingual (English block, then Chinese) and is the source the docs site mirrors.                                                                                                                                                            |
+| `packages/core/src/constants.ts`       | Plugin name, Stylelint severity strings, WebSocket event names, virtual module IDs, `PLUGIN_OPTION_KEYS`.                                                                                                                                                                      |
+| `packages/core/src/utils.ts`           | `getOptions`, which turns user options into the fully-defaulted shape.                                                                                                                                                                                                         |
 
 ### Options share one namespace with Stylelint
 
@@ -59,7 +59,7 @@ Vite runs `transform` hooks concurrently. The linter takes the `PluginContext` a
 
 ### Patterns resolve against the Vite root
 
-`createLinter` takes the Vite root as its third argument and builds the module filter with `createFilter(include, exclude, { resolve: root })`. Stylelint resolves the `files` of a full-project scan from its `cwd` option, so the linter sets `cwd` to the root when the user did not set one. When the user did set `cwd`, the full scan resolves its patterns against the root first, because Stylelint would otherwise read them from that other base.
+`createLinter` takes the Vite root as its third argument and builds the module filter from the same root-based regular expressions that the hook filter uses. Stylelint resolves the `files` of a full-project scan from its `cwd` option, so the linter sets `cwd` to the root when the user did not set one. When the user did set `cwd`, the full scan resolves its patterns against the root first, because Stylelint would otherwise read them from that other base.
 
 This base is a breaking change: a project whose root differs from `process.cwd()` now selects a different set of files. Ship it with a major version.
 

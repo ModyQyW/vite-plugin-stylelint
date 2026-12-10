@@ -1,14 +1,16 @@
 ---
-description: "Install vite-plugin-stylelint, register it in vite.config.ts, and match the Stylelint major and Node.js version your project already uses."
+description: "Install vite-plugin-stylelint, register it in vite.config.ts, and check the Node.js version your project uses."
 ---
 
 # Getting Started
 
 ## Overview
 
-`vite-plugin-stylelint` runs Stylelint inside Vite. It supports Vite v2 to v8 and Stylelint v13 to v18.
+`vite-plugin-stylelint` runs Stylelint inside Vite. It supports Vite v8 and Stylelint v18.
 
-The plugin needs Node.js 18 or newer. Each Stylelint major has its own Node.js requirement. The table below lists them.
+The plugin needs Node.js `^20.19.0 || >=22.12.0`, the same range as Vite 8. Stylelint 18 needs Node.js `^22.22.2 || ^24.15.0 || >=26`.
+
+The package is ESM only. It has no CommonJS entry.
 
 > For Nuxt projects, use [@nuxtjs/stylelint-module](https://github.com/nuxt-modules/stylelint).
 
@@ -20,20 +22,13 @@ The plugin needs Node.js 18 or newer. Each Stylelint major has its own Node.js r
 npm install vite-plugin-stylelint -D
 ```
 
-`vite-plugin-stylelint` does not install or configure Stylelint for you. Install the Stylelint major you want, and the configs it needs.
+`vite-plugin-stylelint` does not install or configure Stylelint for you. Install Stylelint v18 and the configs it needs.
 
-| Stylelint | Install                                             | Node.js                            |
-| --------- | --------------------------------------------------- | ---------------------------------- |
-| 18        | `npm install stylelint@^18 -D`                      | `^22.22.2 \|\| ^24.15.0 \|\| >=26` |
-| 17        | `npm install stylelint@^17 -D`                      | `>=20.19.0`                        |
-| 16        | `npm install stylelint@^16 -D`                      | `>=18.12.0`                        |
-| 15        | `npm install stylelint@^15 -D`                      | `^14.13.1 \|\| >=16.0.0`           |
-| 14        | `npm install stylelint@^14 -D`                      | `^12.20.0 \|\| ^14.13.1 \|\| >=16` |
-| 13        | `npm install stylelint@^13 @types/stylelint@^13 -D` | `>=10.13.0`                        |
+```sh
+npm install stylelint@^18 -D
+```
 
-Stylelint 18 also needs configs that support it. `stylelint-config-recommended@^19` is one.
-
-Some community configs still require Stylelint 17. `stylelint-config-recommended-scss` is one of them.
+Stylelint 18 needs configs that support it. `stylelint-config-recommended@^19` is one.
 
 ## Usage
 

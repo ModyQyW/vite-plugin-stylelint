@@ -45,26 +45,26 @@ export const getOptions = ({
   ...stylelintOptions,
 });
 
-// The characters that `createFilter` escapes in the root before it joins a
-// pattern, so that the root path is not read as glob syntax.
+// The characters that Vite's `createFilter` escapes in the root before it joins
+// a pattern, so that the root path is not read as glob syntax.
 const GLOB_SYNTAX = /[-^$*+?.()|[\]{}]/gu;
 
 // The end anchor of a compiled pattern. It is not escaped.
 const END_ANCHOR = /(?<!\\)\$$/u;
 
 /**
- * Compile `include`/`exclude` into regular expressions resolved against the
- * Vite root. The linter filter and the `transform` hook filter both use them, so
- * the two accept the same modules.
+ * Build the same regular expressions that Vite's `createFilter` builds for
+ * `include` and `exclude`, resolved against the Vite root.
  *
- * A plain string pattern does not work here. Vite resolves it against
- * `process.cwd()`, not against the root.
+ * The linter filter and the `transform` hook filter use these expressions, so
+ * both accept the same modules. A plain string pattern does not do this: Vite
+ * resolves a plain string against `process.cwd()`, not against the root.
  *
- * A module id can have a query (`a.css?inline`, `App.vue?type=style`). Each
- * expression accepts an optional query after the path, so the pattern selects
- * the file with or without a query.
+ * A module id can have a query after the path (`a.css?inline`,
+ * `App.vue?type=style`). Each expression accepts an optional query, so it
+ * selects the file with or without a query.
  *
- * Keep this function in step with `getMatcherString` in `createFilter`.
+ * Keep this function in step with `getMatcherString` in Vite's `createFilter`.
  */
 export const toRootFilterRegExps = (
   patterns: FilterPattern,

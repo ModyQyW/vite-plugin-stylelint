@@ -81,7 +81,7 @@ const WORKER_FLUSH_TIMEOUT_MS = 120_000;
 // `buildEnd` must not stop the worker while it still runs lint jobs, or their
 // results are lost. Send a flush message, wait for the reply, then stop it.
 // Resolves `false` when the wait reaches `WORKER_FLUSH_TIMEOUT_MS`.
-// `Promise.withResolvers` needs Node 22; the published package still supports Node 18.
+// `Promise.withResolvers` needs Node 22; the published package starts at Node 20.19.
 const flushWorker = (target: Worker) =>
   new Promise<boolean>((finish) => {
     const settle = (flushed: boolean) => {

@@ -64,10 +64,11 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 相对模式按 Vite 的 `root` 解析，`root` 默认是 `process.cwd()`。全项目扫描时，Stylelint 从它的 `cwd` 选项解析模式，插件把 `cwd` 默认设成 Vite 的 `root`。
 
-- 插件用 `include` 和 `exclude` [创建一个过滤器](https://github.com/rollup/plugins/blob/master/packages/pluginutils/README.md#createfilter) 来挑选模块。所以选项值要符合 [Picomatch 4](https://github.com/micromatch/picomatch) 的写法。
-- 全项目扫描时（开了 `lintOnStart`，或者关了 `lintDirtyOnly`），插件把选项值作为 `files` 传给 [stylelint.lint](https://stylelint.io/user-guide/node-api/)。所以它还得是 Stylelint 认得的 glob。Stylelint 18 用 [tinyglobby](https://github.com/SuperchupuDev/tinyglobby) 解析 glob。
+- 插件用 [Vite 的 `createFilter`](https://vite.dev/guide/api-plugin#filtering-include-exclude-pattern) 和 `include`、`exclude` 挑选模块。选项值要符合 [Picomatch 4](https://github.com/micromatch/picomatch) 的写法。
+- Vite 先按[路径规范化](https://vite.dev/guide/api-plugin#path-normalization)把模块 id 统一成正斜杠，再测试它。模式里也写正斜杠，Windows 上同样如此。
+- 全项目扫描时（开了 `lintOnStart`，或者关了 `lintDirtyOnly`），插件把选项值作为 `files` 传给 [stylelint.lint](https://stylelint.io/user-guide/node-api/)。选项值还得是 Stylelint 认得的 glob。Stylelint 18 用 [tinyglobby](https://github.com/SuperchupuDev/tinyglobby) 解析 glob。
 
-模块 id 的路径匹配时，路径后面带查询串的 id 也会被过滤器接受。所以 `src/**/*.css` 也会选中 `src/a.css?inline`，`src/**/*.vue` 也会选中 `src/App.vue?type=style`。
+模块 id 的路径匹配时，过滤器也接受路径后面带查询串的 id。所以 `src/**/*.css` 也会选中 `src/a.css?inline`，`src/**/*.vue` 也会选中 `src/App.vue?type=style`。
 
 不要在模式开头写 `!`。过滤器不支持否定模式。要排除文件，请写进 `exclude`。
 
