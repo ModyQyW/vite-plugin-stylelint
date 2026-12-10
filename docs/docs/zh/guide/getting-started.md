@@ -8,7 +8,7 @@ description: "安装 vite-plugin-stylelint，在 vite.config.ts 里注册，并�
 
 `vite-plugin-stylelint` 在 Vite 里运行 Stylelint。支持 Vite v8 和 Stylelint v18。
 
-插件要求 Node.js `^20.19.0 || >=22.12.0`，和 Vite 8 相同。Stylelint 18 要求 Node.js `^22.22.2 || ^24.15.0 || >=26`。
+插件要求 Node.js `^20.19.0 || >=22.12.0`，和 Vite 8 相同。Stylelint 18 要求 Node.js `^22.22.2 || ^24.15.0 || >=26`。建议总是使用 Node.js 最新 LTS 版本。
 
 这个包只提供 ESM，没有 CommonJS 入口。
 

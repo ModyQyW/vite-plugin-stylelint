@@ -4,7 +4,7 @@ Thanks for your interest in contributing! This guide covers the architecture and
 
 ## Prerequisites
 
-- Node.js `^22.22.2` or `>=24.15.0`. The toolchain (pnpm 12, ultracite, Stylelint 18) does not run on older releases.
+- Node.js 26.
 - pnpm 12 (enforced via `only-allow`). `packageManager` in `package.json` pins the exact version.
 - Stylelint v18 if you want to run the example.
 

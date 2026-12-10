@@ -2,7 +2,7 @@
 description: "When vite-plugin-stylelint helps, and when your editor, the Stylelint CLI or CI already does the job."
 ---
 
-# Why & Why not?
+# Why
 
 ## Why
 

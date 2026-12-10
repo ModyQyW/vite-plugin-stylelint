@@ -1,5 +1,5 @@
 ---
-description: "Install vite-plugin-stylelint, register it in vite.config.ts, and check the Node.js version your project uses."
+description: Install vite-plugin-stylelint, check the Node.js floor, and add the plugin to vite.config.ts.
 ---
 
 # Getting Started
@@ -8,7 +8,7 @@ description: "Install vite-plugin-stylelint, register it in vite.config.ts, and 
 
 `vite-plugin-stylelint` runs Stylelint inside Vite. It supports Vite v8 and Stylelint v18.
 
-The plugin needs Node.js `^20.19.0 || >=22.12.0`, the same range as Vite 8. Stylelint 18 needs Node.js `^22.22.2 || ^24.15.0 || >=26`.
+The plugin needs Node.js `^20.19.0 || >=22.12.0`, the same range as Vite 8. Stylelint v18 needs Node.js `^22.22.2 || ^24.15.0 || >=26`. Node.js latest LTS is always recommended.
 
 The package is ESM only. It has no CommonJS entry.
 
@@ -22,7 +22,7 @@ The package is ESM only. It has no CommonJS entry.
 npm install vite-plugin-stylelint -D
 ```
 
-`vite-plugin-stylelint` does not install or configure Stylelint for you. Install Stylelint v18 and the configs it needs.
+`vite-plugin-stylelint` does not install or configure Stylelint for you.
 
 ```sh
 npm install stylelint@^18 -D

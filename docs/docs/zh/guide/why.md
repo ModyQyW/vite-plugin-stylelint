@@ -2,7 +2,7 @@
 description: "什么情况下用 vite-plugin-stylelint，什么情况下编辑器、Stylelint 命令行或 CI 已经够用。"
 ---
 
-# 为什么用，为什么不用？
+# 为什么
 
 ## 为什么用
 

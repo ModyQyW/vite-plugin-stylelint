@@ -6,6 +6,8 @@ description: "Every option the plugin accepts: shared Stylelint options such as 
 
 The plugin takes Stylelint [shared options](https://stylelint.io/user-guide/options) and its own extra options in one object. The plugin always overrides the `files` option.
 
+Each option lists the release that added it and each later release that changed its default or its meaning.
+
 ## Shared Options
 
 The sections below cover the most common ones. The link above covers the rest.
@@ -14,6 +16,7 @@ The sections below cover the most common ones. The link above covers the rest.
 
 - Type: `boolean`
 - Default: `false`
+- Since: v1.0.0
 
 Whether Stylelint rewrites the problems it can fix.
 
@@ -22,6 +25,7 @@ Whether Stylelint rewrites the problems it can fix.
 - Type: `boolean`
 - Stylelint default: `false`
 - Plugin default: `true`
+- Since: v1.0.0
 
 Whether to enable the cache. Stylelint disables it by default. The plugin enables it for speed.
 
@@ -29,6 +33,8 @@ Whether to enable the cache. Stylelint disables it by default. The plugin enable
 
 - Type: `string`
 - Default: `.stylelintcache`
+- Since: v1.2.0
+- Changed: v4.0.0 — the default became `.stylelintcache`. Earlier releases kept the cache in Vite's cache directory.
 
 The path to the cache file.
 
@@ -38,6 +44,7 @@ The path to the cache file.
 
 - Type: `boolean`
 - Default: `false`
+- Since: v5.0.1
 
 Whether to run Stylelint in `test` mode. See [Command Line Interface](https://vitejs.dev/guide/#command-line-interface) and [Configuring Vitest](https://vitest.dev/guide/#configuring-vitest).
 
@@ -45,6 +52,7 @@ Whether to run Stylelint in `test` mode. See [Command Line Interface](https://vi
 
 - Type: `boolean`
 - Default: `true`
+- Since: v3.2.0
 
 Whether to run Stylelint under `serve`. See [Command Line Interface](https://vitejs.dev/guide/#command-line-interface).
 
@@ -52,6 +60,8 @@ Whether to run Stylelint under `serve`. See [Command Line Interface](https://vit
 
 - Type: `boolean`
 - Default: `false`
+- Since: v3.2.0
+- Changed: v4.0.0 — the default became `false`.
 
 Whether to run Stylelint under `build`. See [Command Line Interface](https://vitejs.dev/guide/#command-line-interface).
 
@@ -59,6 +69,11 @@ Whether to run Stylelint under `build`. See [Command Line Interface](https://vit
 
 - Type: `string | string[]`
 - Default: `["src/**/*.{css,scss,sass,less,styl,vue,svelte}"]`
+- Since: v1.0.0
+- Changed: v1.1.1 — the default became a regular expression that also matched files outside `src`.
+- Changed: v2.2.0 — `.svelte` files join the default.
+- Changed: v3.0.0 — accepts strings only. The default became the `src` globs.
+- Changed: v7.0.0 — relative patterns resolve against the Vite root, and the filter accepts a query suffix.
 
 The files to lint. Most projects never change it. Change it only when the `include` and `exclude` ranges overlap.
 
@@ -76,6 +91,9 @@ Do not start a pattern with `!`. The filter does not support a negated pattern. 
 
 - Type: `string | string[]`
 - Default: `['node_modules', 'virtual:']`
+- Since: v1.0.0
+- Changed: v3.0.0 — accepts strings only. The default includes `virtual:`.
+- Changed: v7.0.0 — relative patterns resolve against the Vite root.
 
 The files not to lint. Most projects never change it. Change it only when the `include` and `exclude` ranges overlap.
 
@@ -89,6 +107,7 @@ A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes each patte
 
 - Type: `string`
 - Default: `"stylelint"`
+- Since: v2.0.0
 
 The path to the Stylelint used for linting. The plugin loads it with a [dynamic import](https://javascript.info/modules-dynamic-imports). Read [Vite server.fs options](https://vitejs.dev/config/server-options.html#server-fs-strict) first.
 
@@ -96,6 +115,7 @@ The path to the Stylelint used for linting. The plugin loads it with a [dynamic 
 
 - Type: `string`
 - Default: `"string"`
+- Since: v1.0.0
 
 The formatter name, path or function. The plugin passes it to [Stylelint's formatter option](https://stylelint.io/user-guide/usage/options#formatter) to turn lint results into a human-readable or machine-readable string.
 
@@ -103,6 +123,7 @@ The formatter name, path or function. The plugin passes it to [Stylelint's forma
 
 - Type: `boolean`
 - Default: `false`
+- Since: v4.3.0
 
 Lint in a [worker](https://nodejs.org/api/worker_threads.html#portpostmessagevalue-tran).
 
@@ -116,6 +137,7 @@ The build waits for the worker to finish its lint jobs before it stops the worke
 
 - Type: `boolean | CustomOverlayOptions`
 - Default: `false`
+- Since: v6.3.0
 
 ```ts
 interface CustomOverlayOptions {
@@ -144,6 +166,7 @@ This option applies under `serve` only. In `build` mode the native `context.erro
 
 - Type: `boolean`
 - Default: `false`
+- Since: v3.0.0
 
 Lint the files matched by `include` once, in the `buildStart` hook.
 
@@ -153,6 +176,7 @@ Without a cache, and without `lintInWorker`, this makes Vite's first start notic
 
 - Type: `boolean`
 - Default: `true`
+- Since: v5.0.0
 
 Outside the `buildStart` hook, lint only the files a request touches. The files matched by `exclude` are skipped.
 
@@ -162,6 +186,7 @@ When this option is off, the plugin lints the whole project once per build: the 
 
 - Type: `boolean`
 - Default: `true`
+- Since: v2.0.0
 
 Emit found errors.
 
@@ -169,6 +194,7 @@ Emit found errors.
 
 - Type: `boolean`
 - Default: `false`
+- Since: v2.1.0
 
 Emit found errors as warnings. Useful while prototyping.
 
@@ -176,6 +202,7 @@ Emit found errors as warnings. Useful while prototyping.
 
 - Type: `boolean`
 - Default: `true`
+- Since: v2.0.0
 
 Emit found warnings.
 
@@ -183,5 +210,6 @@ Emit found warnings.
 
 - Type: `boolean`
 - Default: `false`
+- Since: v2.1.0
 
 Emit found warnings as errors.

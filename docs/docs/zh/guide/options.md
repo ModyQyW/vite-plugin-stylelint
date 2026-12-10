@@ -6,6 +6,8 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 插件在一个对象里接收 Stylelint [shared options](https://stylelint.io/user-guide/options) 和插件特有的额外选项。`files` 选项总是会被插件覆盖。
 
+下面每个选项都注明引入的版本，以及之后改变默认值或含义的版本。
+
 ## 共享选项
 
 下面列常用的几个，其余见上面的链接。
@@ -14,6 +16,7 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 - 类型：`boolean`
 - 默认值：`false`
+- 引入：v1.0.0
 
 是否让 Stylelint 改写它能修的问题。
 
@@ -22,6 +25,7 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 - 类型：`boolean`
 - Stylelint 默认值：`false`
 - 插件默认值：`true`
+- 引入：v1.0.0
 
 是否启用缓存。Stylelint 默认关掉。插件默认打开，为了快一点。
 
@@ -29,6 +33,8 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 - 类型：`string`
 - 默认值：`.stylelintcache`
+- 引入：v1.2.0
+- 变化：v4.0.0，默认值改为 `.stylelintcache`。更早的版本把缓存放在 Vite 的缓存目录里。
 
 缓存文件的位置。
 
@@ -38,6 +44,7 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 - 类型：`boolean`
 - 默认值：`false`
+- 引入：v5.0.1
 
 是否在 `test` 模式下运行 Stylelint。见 [命令行界面](https://cn.vitejs.dev/guide/#command-line-interface) 和 [配置 Vitest](https://cn.vitest.dev/guide/)。
 
@@ -45,6 +52,7 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 - 类型：`boolean`
 - 默认值：`true`
+- 引入：v3.2.0
 
 是否在 `serve` 下运行 Stylelint。见 [命令行界面](https://cn.vitejs.dev/guide/#command-line-interface)。
 
@@ -52,6 +60,8 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 - 类型：`boolean`
 - 默认值：`false`
+- 引入：v3.2.0
+- 变化：v4.0.0，默认值改为 `false`。
 
 是否在 `build` 下运行 Stylelint。见 [命令行界面](https://cn.vitejs.dev/guide/#command-line-interface)。
 
@@ -59,6 +69,11 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 - 类型：`string | string[]`
 - 默认值：`["src/**/*.{css,scss,sass,less,styl,vue,svelte}"]`
+- 引入：v1.0.0
+- 变化：v1.1.1，默认值改为正则表达式，`src` 之外的文件也会匹配。
+- 变化：v2.2.0，默认包含 `.svelte` 文件。
+- 变化：v3.0.0，只接受字符串，默认值改为 `src` 下的 glob。
+- 变化：v7.0.0，相对模式按 Vite 的 root 解析，过滤器也接受查询串。
 
 要校验的文件。大多数项目不用改它。只有 `include` 和 `exclude` 范围重合时才需要调整。
 
@@ -76,6 +91,9 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 - 类型：`string | string[]`
 - 默认值：`['node_modules', 'virtual:']`
+- 引入：v1.0.0
+- 变化：v3.0.0，只接受字符串，默认值包含 `virtual:`。
+- 变化：v7.0.0，相对模式按 Vite 的 root 解析。
 
 不要校验的文件。大多数项目不用改它。只有 `include` 和 `exclude` 范围重合时才需要调整。
 
@@ -89,6 +107,7 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 - 类型：`string`
 - 默认值：`"stylelint"`
+- 引入：v2.0.0
 
 用于校验的 Stylelint 路径。底层用 [dynamic import](https://javascript.info/modules-dynamic-imports) 加载。请先读 [Vite server.fs 选项](https://cn.vitejs.dev/config/server-options.html#server-fs-strict)。
 
@@ -96,6 +115,7 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 - 类型：`string`
 - 默认值：`"string"`
+- 引入：v1.0.0
 
 格式化器的名称、路径或函数。插件把它传给 [Stylelint 的格式化器选项](https://stylelint.io/user-guide/usage/options#formatter)，把校验结果转成人类或机器可读的字符串。
 
@@ -103,6 +123,7 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 - 类型：`boolean`
 - 默认值：`false`
+- 引入：v4.3.0
 
 在 [worker](https://nodejs.org/api/worker_threads.html#portpostmessagevalue-tran) 里校验。
 
@@ -116,6 +137,7 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 
 - 类型：`boolean | CustomOverlayOptions`
 - 默认值：`false`
+- 引入：v6.3.0
 
 ```ts
 interface CustomOverlayOptions {
@@ -144,6 +166,7 @@ interface CustomOverlayOptions {
 
 - 类型：`boolean`
 - 默认值：`false`
+- 引入：v3.0.0
 
 在 `buildStart` 钩子里，把 `include` 匹配到的文件校验一次。
 
@@ -153,6 +176,7 @@ interface CustomOverlayOptions {
 
 - 类型：`boolean`
 - 默认值：`true`
+- 引入：v5.0.0
 
 在 `buildStart` 之外，只校验本次请求涉及的文件。被 `exclude` 匹配到的文件跳过。
 
@@ -162,6 +186,7 @@ interface CustomOverlayOptions {
 
 - 类型：`boolean`
 - 默认值：`true`
+- 引入：v2.0.0
 
 输出发现的错误。
 
@@ -169,6 +194,7 @@ interface CustomOverlayOptions {
 
 - 类型：`boolean`
 - 默认值：`false`
+- 引入：v2.1.0
 
 把发现的错误当警告输出。做原型时可以打开。
 
@@ -176,6 +202,7 @@ interface CustomOverlayOptions {
 
 - 类型：`boolean`
 - 默认值：`true`
+- 引入：v2.0.0
 
 输出发现的警告。
 
@@ -183,5 +210,6 @@ interface CustomOverlayOptions {
 
 - 类型：`boolean`
 - 默认值：`false`
+- 引入：v2.1.0
 
 把发现的警告当错误输出。

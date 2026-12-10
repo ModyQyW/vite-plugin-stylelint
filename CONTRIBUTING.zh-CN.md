@@ -4,7 +4,7 @@
 
 ## 前置条件
 
-- Node.js `^22.22.2` 或 `>=24.15.0`。工具链（pnpm 12、ultracite、Stylelint 18）在更老的版本上跑不起来。
+- Node.js 26。
 - pnpm 12（通过 `only-allow` 强制）。具体版本由 `package.json` 的 `packageManager` 固定。
 - 想跑示例的话，需要 Stylelint v18。
 
