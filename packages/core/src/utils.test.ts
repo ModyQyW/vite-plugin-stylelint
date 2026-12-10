@@ -3,16 +3,19 @@ import { createFilter, normalizePath } from "vite";
 import { describe, expect, it } from "vitest";
 import { toRootFilterRegExps } from "./utils";
 
-const root = "/repo/apps/web";
+// `resolve` adds the drive letter on Windows, so build the ids from the
+// resolved root instead of hardcoding a POSIX path.
+const root = normalizePath(resolve("/repo/apps/web"));
+const parent = normalizePath(resolve(root, "../shared"));
 
 // The hook filter must accept exactly the ids that the linter filter accepts.
 const ids = [
-  "/repo/apps/web/src/a.css",
-  "/repo/apps/web/src/nested/b.css",
-  "/repo/apps/web/node_modules/x/src/a.css",
-  "/repo/apps/shared/a.css",
-  "/repo/apps/web/mysrc/a.css",
-  "/repo/apps/web/node_modules",
+  `${root}/src/a.css`,
+  `${root}/src/nested/b.css`,
+  `${root}/node_modules/x/src/a.css`,
+  `${parent}/a.css`,
+  `${root}/mysrc/a.css`,
+  `${root}/node_modules`,
   "/other/src/a.css",
 ];
 
@@ -27,7 +30,7 @@ describe("toRootFilterRegExps", () => {
     ["./src/**/*.css"],
     ["../shared/**/*.css"],
     ["**/src/*.css"],
-    ["/repo/apps/shared/*.css"],
+    [`${parent}/*.css`],
     ["node_modules"],
     ["virtual:"],
     ["../"],
@@ -44,10 +47,10 @@ describe("toRootFilterRegExps", () => {
   });
 
   it.each([
-    ["/repo/apps/web/src/a.css?inline"],
-    ["/repo/apps/web/src/App.vue?type=style"],
-    ["/repo/apps/web/src/App.vue?vue&type=style&index=0&lang.css"],
-    ["/repo/apps/web/src/Comp.svelte?svelte&type=style&lang.css"],
+    [`${root}/src/a.css?inline`],
+    [`${root}/src/App.vue?type=style`],
+    [`${root}/src/App.vue?vue&type=style&index=0&lang.css`],
+    [`${root}/src/Comp.svelte?svelte&type=style&lang.css`],
   ])("selects the style module %s with the default include", (id) => {
     expect(
       hookFilter("src/**/*.{css,scss,sass,less,styl,vue,svelte}")(id),
@@ -55,12 +58,12 @@ describe("toRootFilterRegExps", () => {
   });
 
   it("matches the path before the query, not the query itself", () => {
-    expect(
-      hookFilter("node_modules")("/repo/apps/web/node_modules?inline"),
-    ).toBe(true);
-    expect(
-      hookFilter("src/**/*.css")("/repo/apps/web/src/a.css.map?inline"),
-    ).toBe(false);
+    expect(hookFilter("node_modules")(`${root}/node_modules?inline`)).toBe(
+      true,
+    );
+    expect(hookFilter("src/**/*.css")(`${root}/src/a.css.map?inline`)).toBe(
+      false,
+    );
   });
 
   it("does not select a dependency file for a source pattern", () => {
