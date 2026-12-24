@@ -47,6 +47,7 @@
   },
   "devDependencies": {
     "@types/picomatch": "catalog:",
+    "happy-dom": "catalog:",
     "picocolors": "catalog:",
     "stylelint": "catalog:",
     "tsdown": "catalog:",

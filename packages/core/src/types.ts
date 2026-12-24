@@ -16,9 +16,10 @@ export type StylelintFormatterType = Exclude<
 >;
 export type StylelintLinterResult = Stylelint.LinterResult;
 
-export interface StylelintPluginOptions extends StylelintLinterOptions {
+export interface StylelintPluginOptions
+  extends Omit<StylelintLinterOptions, "formatter"> {
   /**
-   * Run Stylelint under `build`. See [Command Line Interface](https://vitejs.dev/guide/#command-line-interface).
+   * Run Stylelint under `build`. See [Command Line Interface](https://vite.dev/guide/#command-line-interface).
    *
    * 在 `build` 下运行 Stylelint。见 [命令行界面](https://cn.vitejs.dev/guide/#command-line-interface)。
    *
@@ -42,6 +43,8 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
    *
    * The panel follows the current results. A file that no longer reports a problem leaves the panel. A deleted file also leaves the panel.
    *
+   * The runtime uses Vite's WebSocket. When `server.hmr` or `server.ws` is disabled, the plugin warns once and falls back to Vite's native overlay or terminal output.
+   *
    * - `false`: keep Vite's native overlay. With `lintInWorker` there is no overlay at all.
    * - `true`: use the custom overlay with default styling.
    * - `{...}`: use the custom overlay with the given styling.
@@ -56,6 +59,8 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
    *
    * 面板跟随当前结果。文件不再报告问题后，面板移除该文件。文件被删除后，面板也移除它。
    *
+   * 运行时使用 Vite 的 WebSocket。关掉 `server.hmr` 或 `server.ws` 时，插件警告一次，并退回 Vite 原生遮罩层或终端输出。
+   *
    * - `false`：保留 Vite 原生遮罩层。配合 `lintInWorker` 时完全没有遮罩层。
    * - `true`：使用自定义遮罩层，默认样式。
    * - `{...}`：使用自定义遮罩层，按给定配置定制样式。
@@ -66,7 +71,7 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
    */
   customOverlay: false | true | CustomOverlayOptions;
   /**
-   * Run Stylelint under `serve`. See [Command Line Interface](https://vitejs.dev/guide/#command-line-interface).
+   * Run Stylelint under `serve`. See [Command Line Interface](https://vite.dev/guide/#command-line-interface).
    *
    * 在 `serve` 下运行 Stylelint。见 [命令行界面](https://cn.vitejs.dev/guide/#command-line-interface)。
    *
@@ -124,13 +129,17 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
    */
   exclude: FilterPattern;
   /**
-   * The formatter name, path or function. The plugin passes it to [Stylelint's formatter option](https://stylelint.io/user-guide/usage/options#formatter) to turn lint results into a human-readable or machine-readable string.
+   * The formatter name, path or function. The plugin formats the filtered results itself, using the same names, paths and signatures as [Stylelint's formatter option](https://stylelint.io/user-guide/options/#formatter).
    *
-   * 格式化器的名称、路径或函数。插件把它传给 [Stylelint 的格式化器选项](https://stylelint.io/user-guide/usage/options#formatter)，把校验结果转成人类或机器可读的字符串。
+   * A relative path resolves against the Vite `root`. A formatter file must export a function as its default export.
+   *
+   * 格式化器的名称、路径或函数。插件自己格式化过滤后的结果，支持的名称、路径和函数签名与 [Stylelint 的格式化器选项](https://stylelint.io/user-guide/options/#formatter)一致。
+   *
+   * 相对路径按 Vite 的 `root` 解析。格式化器文件必须默认导出函数。
    *
    * @default "string"
    */
-  formatter: StylelintFormatterType | StylelintFormatter;
+  formatter: string | StylelintFormatter;
   /**
    * The files to lint. Most projects never change it. Change it only when the `include` and `exclude` ranges overlap.
    *
@@ -170,19 +179,23 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
    */
   lintDirtyOnly: boolean;
   /**
-   * Lint in a [worker](https://nodejs.org/api/worker_threads.html#portpostmessagevalue-tran).
+   * Lint in a [worker](https://nodejs.org/api/worker_threads.html).
    *
    * A worker keeps Vite fast. The trade-off: the build no longer stops on Stylelint errors, and Vite's native overlay is gone. The terminal still prints the errors. The custom overlay still works with `lintInWorker`.
    *
-   * The build waits for the worker to finish its lint jobs before it stops the worker. The wait is limited to 120 s. After that, the plugin stops the worker and warns that results can be missing.
+   * The plugin clones the options into the worker. An option that cannot be cloned, such as a formatter function or a `customSyntax` object with functions, fails with an error. Use a formatter name or path string, or turn `lintInWorker` off.
+   *
+   * The build waits for the worker to finish its lint jobs before it stops the worker. The wait is limited to 120 s in build and 10 s under `serve`. After that, the plugin stops the worker and warns that results can be missing.
    *
    * [vite-plugin-checker](https://github.com/fi3ework/vite-plugin-checker) solves the same problem. Pick whichever fits your setup.
    *
-   * 在 [worker](https://nodejs.org/api/worker_threads.html#portpostmessagevalue-tran) 里校验。
+   * 在 [worker](https://nodejs.org/api/worker_threads.html) 里校验。
    *
    * 放到 worker 里校验，Vite 跑得更快。代价是构建不会因为 Stylelint 报错停下来，Vite 原生遮罩层也没了。终端照样打印错误。开 `lintInWorker` 时自定义遮罩层依然可用。
    *
-   * 构建收尾时会等 worker 跑完手头的校验任务再停掉它，最多等 120 秒。超过这个时间，插件会停掉 worker，并警告可能有结果缺失。
+   * 插件会把选项克隆进 worker。不能克隆的选项，例如格式化器函数或带函数的 `customSyntax` 对象，会直接报错。请改用格式化器名称或路径字符串，或者关掉 `lintInWorker`。
+   *
+   * 构建收尾时会等 worker 跑完手头的校验任务再停掉它，最多等 120 秒，`serve` 下最多等 10 秒。超过这个时间，插件会停掉 worker，并警告可能有结果缺失。
    *
    * [vite-plugin-checker](https://github.com/fi3ework/vite-plugin-checker) 解决的是同一个问题。挑一个顺手的就行。
    *
@@ -192,9 +205,13 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
   /**
    * Lint the files matched by `include` once, in the `buildStart` hook.
    *
+   * Under `serve`, a lint error is logged and the server still starts. Under `build`, a lint error fails the build.
+   *
    * Without a cache, and without `lintInWorker`, this makes Vite's first start noticeably slower.
    *
    * 在 `buildStart` 钩子里，把 `include` 匹配到的文件校验一次。
+   *
+   * `serve` 下，校验报错会记录到日志，开发服务器仍然启动。`build` 下，校验报错会让构建失败。
    *
    * 没有缓存、又没开 `lintInWorker` 时，Vite 第一次启动会明显变慢。
    *
@@ -202,18 +219,18 @@ export interface StylelintPluginOptions extends StylelintLinterOptions {
    */
   lintOnStart: boolean;
   /**
-   * The path to the Stylelint used for linting. The plugin loads it with a [dynamic import](https://javascript.info/modules-dynamic-imports). Read [Vite server.fs options](https://vitejs.dev/config/server-options.html#server-fs-strict) first.
+   * The path to the Stylelint used for linting. The plugin loads it with a [dynamic import](https://javascript.info/modules-dynamic-imports). A relative path resolves against the Vite `root`. Read [Vite server.fs options](https://vite.dev/config/server-options#server-fs-strict) first.
    *
-   * 用于校验的 Stylelint 路径。底层用 [dynamic import](https://javascript.info/modules-dynamic-imports) 加载。请先读 [Vite server.fs 选项](https://cn.vitejs.dev/config/server-options.html#server-fs-strict)。
+   * 用于校验的 Stylelint 路径。底层用 [dynamic import](https://javascript.info/modules-dynamic-imports) 加载。相对路径按 Vite 的 `root` 解析。请先读 [Vite server.fs 选项](https://cn.vitejs.dev/config/server-options#server-fs-strict)。
    *
    * @default "stylelint"
    */
   stylelintPath: string;
 
   /**
-   * Run Stylelint under `test`. See [Command Line Interface](https://vitejs.dev/guide/#command-line-interface) and [Configuring Vitest](https://vitest.dev/guide/#configuring-vitest).
+   * Run Stylelint when Vite runs under Vitest (`process.env.VITEST`). A plain `vite --mode test` run does not apply. See [Configuring Vitest](https://vitest.dev/guide/#configuring-vitest).
    *
-   * 在 `test` 下运行 Stylelint。见 [命令行界面](https://cn.vitejs.dev/guide/#command-line-interface) 和 [配置 Vitest](https://cn.vitest.dev/guide/)。
+   * Vitest 运行 Vite 时（`process.env.VITEST`）运行 Stylelint。普通 `vite --mode test` 不会生效。见 [配置 Vitest](https://cn.vitest.dev/guide/)。
    *
    * @default false
    */

@@ -10,6 +10,10 @@ import { getOptions } from "./utils";
 // change in the Node API surface (option names, formatter lookup, result shape)
 // fails here instead of in a user's build.
 const dirs: string[] = [];
+const INVALID_OPTION_ERROR = /Invalid Option|Unexpected option value/u;
+const INVALID_FORMATTER_ERROR =
+  /Invalid formatter "does-not-exist"\. Use one of .*"compact"/u;
+const FORMATTER_NOT_FUNCTION_ERROR = /does not export a function/u;
 
 const makeProject = async (files: Record<string, string>) => {
   const dir = await mkdtemp(join(tmpdir(), "vite-plugin-stylelint-"));
@@ -142,5 +146,165 @@ describe("createLinter with the installed Stylelint", () => {
       expect.stringContaining("#zzz"),
       expect.stringContaining("#yyy"),
     ]);
+  });
+
+  it("reports an invalid rule option even when emitError is false", async () => {
+    const dir = await makeProject({ "src/a.css": "a {\n  color: #fff;\n}\n" });
+    const emitted: string[] = [];
+    const linter = createLinter(
+      getOptions({
+        config: { rules: { "color-no-invalid-hex": "bogus" } },
+        cache: false,
+        emitError: false,
+      }),
+      { emit: ({ formattedText }) => emitted.push(formattedText) },
+      dir,
+    );
+
+    await linter.lintAll();
+
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toMatch(INVALID_OPTION_ERROR);
+  });
+
+  it("loads a formatter path relative to the Vite root", async () => {
+    const dir = await makeProject({
+      "src/a.css": "a {\n  color: #zzz;\n}\n",
+      "formatter.mjs":
+        "export default (results) => 'custom:' + results.length;\n",
+    });
+    const emitted: string[] = [];
+    const linter = createLinter(
+      getOptions({
+        formatter: "./formatter.mjs",
+        config: { rules: { "color-no-invalid-hex": true } },
+        cache: false,
+      }),
+      { emit: ({ formattedText }) => emitted.push(formattedText) },
+      dir,
+    );
+
+    await linter.lintAll();
+
+    expect(emitted).toEqual(["custom:1"]);
+  });
+
+  it("loads an absolute formatter path", async () => {
+    const dir = await makeProject({
+      "src/a.css": "a {\n  color: #zzz;\n}\n",
+      "formatter.mjs":
+        "export default (results) => 'absolute:' + results.length;\n",
+    });
+    const emitted: string[] = [];
+    const linter = createLinter(
+      getOptions({
+        formatter: join(dir, "formatter.mjs"),
+        config: { rules: { "color-no-invalid-hex": true } },
+        cache: false,
+      }),
+      { emit: ({ formattedText }) => emitted.push(formattedText) },
+      dir,
+    );
+
+    await linter.lintAll();
+
+    expect(emitted).toEqual(["absolute:1"]);
+  });
+
+  it("fails with a clear error for an unknown formatter name", async () => {
+    const dir = await makeProject({ "src/a.css": "a {\n  color: #fff;\n}\n" });
+    const linter = createLinter(
+      getOptions({ formatter: "does-not-exist", cache: false }),
+      {},
+      dir,
+    );
+
+    await expect(linter.lintAll()).rejects.toThrow(INVALID_FORMATTER_ERROR);
+  });
+
+  it("fails when a custom formatter file does not export a function", async () => {
+    const dir = await makeProject({
+      "src/a.css": "a {\n  color: #zzz;\n}\n",
+      "formatter.mjs": "export const value = 1;\n",
+    });
+    const linter = createLinter(
+      getOptions({
+        formatter: "./formatter.mjs",
+        config: { rules: { "color-no-invalid-hex": true } },
+        cache: false,
+      }),
+      {},
+      dir,
+    );
+
+    await expect(linter.lintAll()).rejects.toThrow(
+      FORMATTER_NOT_FUNCTION_ERROR,
+    );
+  });
+
+  it("loads stylelintPath relative to the root and gives Stylelint a no-op formatter", async () => {
+    const dir = await makeProject({
+      "custom-stylelint.mjs": `export default {
+  formatters: {
+    string: Promise.resolve((results, returnValue) => {
+      if (
+        results.length !== 1 ||
+        returnValue.results !== results ||
+        returnValue.errored !== true
+      ) {
+        return "unexpected";
+      }
+      return "formatted:1";
+    }),
+  },
+  lint: async (options) => {
+    if (
+      typeof options.formatter !== "function" ||
+      options.formatter([], {}) !== ""
+    ) {
+      throw new Error("Stylelint received a non-empty formatter");
+    }
+    return {
+      cwd: options.cwd ?? "",
+      results: [
+        {
+          source: "virtual.css",
+          ignored: false,
+          deprecations: [],
+          invalidOptionWarnings: [],
+          parseErrors: [],
+          warnings: [
+            {
+              line: 1,
+              column: 1,
+              rule: "rule",
+              text: "msg",
+              severity: "error",
+            },
+          ],
+        },
+      ],
+      errored: false,
+      report: "unused",
+    };
+  },
+};
+`,
+    });
+    const emitted: string[] = [];
+    // Tests intentionally exercise the module-loading boundary.
+    const linter = createLinter(
+      getOptions({
+        stylelintPath: "./custom-stylelint.mjs",
+        config: { rules: {} },
+        cache: false,
+      }),
+      { emit: ({ formattedText }) => emitted.push(formattedText) },
+      dir,
+    );
+
+    await linter.lintAll();
+
+    expect(emitted).toEqual(["formatted:1"]);
   });
 });

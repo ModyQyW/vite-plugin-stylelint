@@ -42,6 +42,16 @@ describe("shouldIgnoreModule", () => {
     expect(shouldIgnoreModule("/src/Comp.svelte", include)).toBe(true);
   });
 
+  it("does not treat a similar query value as a style block", () => {
+    expect(shouldIgnoreModule("/src/App.vue?type=stylesheet", include)).toBe(
+      true,
+    );
+    expect(shouldIgnoreModule("/src/App.vue?mytype=style", include)).toBe(true);
+    expect(shouldIgnoreModule("/src/App.vue?foo=1&type=style", include)).toBe(
+      false,
+    );
+  });
+
   it("does not ignore normal .css files", () => {
     expect(shouldIgnoreModule("/src/foo.css", include)).toBe(false);
   });
@@ -174,6 +184,66 @@ describe("filterResults", () => {
       emitWarningAsError: true,
     } as StylelintPluginOptions);
     expect(textType).toBe("error");
+  });
+
+  it("does not mutate the linter result", () => {
+    const warnings = [errorWarning];
+    const results = [makeResult({ warnings })];
+    const linterResult = makeLinterResult(results, true);
+    filterResults(linterResult, {
+      ...baseOptions,
+      emitError: false,
+    } as StylelintPluginOptions);
+    expect(linterResult.errored).toBe(true);
+    expect(linterResult.results).toBe(results);
+    expect(linterResult.results[0].warnings).toBe(warnings);
+  });
+
+  it("keeps parse errors and deprecations", () => {
+    const parseError = {
+      line: 1,
+      column: 1,
+      text: "bad",
+      stylelintType: "parseError",
+    } as unknown as StylelintLinterResult["results"][number]["parseErrors"][number];
+    const deprecation: StylelintLinterResult["results"][number]["deprecations"][number] =
+      { text: "old" };
+    const parseResult = filterResults(
+      makeLinterResult([makeResult({ parseErrors: [parseError] })]),
+      baseOptions as StylelintPluginOptions,
+    );
+    expect(parseResult.results).toHaveLength(1);
+    expect(parseResult.textType).toBe("error");
+    expect(parseResult.errored).toBe(true);
+
+    const deprecationResult = filterResults(
+      makeLinterResult([makeResult({ deprecations: [deprecation] })]),
+      baseOptions as StylelintPluginOptions,
+    );
+    expect(deprecationResult.results).toHaveLength(1);
+    expect(deprecationResult.textType).toBe("warning");
+    expect(deprecationResult.errored).toBe(false);
+  });
+
+  it("keeps invalid option warnings and reports them as errors", () => {
+    const linterResult = makeLinterResult(
+      [
+        makeResult({
+          invalidOptionWarnings: [{ text: "Unexpected option value" }],
+        }),
+      ],
+      true,
+    );
+    const { results, textType, errored } = filterResults(linterResult, {
+      ...baseOptions,
+      emitError: false,
+    } as StylelintPluginOptions);
+    expect(results).toHaveLength(1);
+    expect(results[0].invalidOptionWarnings).toEqual([
+      { text: "Unexpected option value" },
+    ]);
+    expect(textType).toBe("error");
+    expect(errored).toBe(true);
   });
 });
 
@@ -419,5 +489,26 @@ describe("OverlayManager", () => {
       mgr.remove("/src/a.css")?.results.map((result) => result.filePath),
     ).toEqual(["/other/c.css"]);
     expect(mgr.remove("/other")).toBeUndefined();
+  });
+
+  it("stores a normalized file path", () => {
+    const mgr = new OverlayManager();
+    const payload = mgr.upsert({
+      results: [
+        {
+          filePath: "/src//a.css",
+          messages: [
+            {
+              line: 1,
+              column: 1,
+              severity: "error",
+              ruleId: "x",
+              message: "e",
+            },
+          ],
+        },
+      ],
+    });
+    expect(payload?.results[0].filePath).toBe("/src/a.css");
   });
 });

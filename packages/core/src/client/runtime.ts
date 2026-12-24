@@ -8,16 +8,11 @@
 // on `typeof document`, so it no-ops. Mini-program builds never trigger
 // transformIndexHtml, so the runtime is never injected there.
 
+// `constants.ts` has only type imports of its own, so importing these event
+// names keeps the browser bundle standalone and avoids a second copy to sync.
+import { WS_OVERLAY_EVENT, WS_RUNTIME_LOADED_EVENT } from "../constants";
 // Type-only import is erased at build time; does not create a runtime dep.
 import type { CustomOverlayOptions, OverlayPayload } from "../types";
-
-// #region
-// NOTE: keep in sync with packages/core/src/constants.ts. Inlined as string
-// literals (not imported) so this file bundles to a standalone browser ESM.
-const WS_RUNTIME_LOADED_EVENT = "vite:stylelint:runtime-loaded";
-const WS_OVERLAY_EVENT = "vite:stylelint:overlay";
-
-// #endregion
 
 const OVERLAY_TAG = "vite-plugin-stylelint-overlay";
 

@@ -17,6 +17,7 @@ catalog:
   concurrently: ^10.1.0
   conventional-changelog-conventionalcommits: ^10.4.1
   git-branch-is: ^5.0.0
+  happy-dom: ^21.0.4
   less: ^4.9.1
   obug: ^3.0.0
   picocolors: ^1.1.1

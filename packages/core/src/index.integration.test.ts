@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import type { ConfigEnv, Plugin, UserConfig } from "vite";
 import { build, createLogger, createServer, normalizePath } from "vite";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { WS_OVERLAY_EVENT, WS_RUNTIME_LOADED_EVENT } from "./constants";
@@ -19,6 +20,7 @@ import type StylelintPluginFactory from "./index";
 // run the built package. `beforeAll` rebuilds it to keep dist in step with src.
 const coreRoot = path.resolve(import.meta.dirname, "..");
 const distEntry = path.join(coreRoot, "dist", "index.mjs");
+const INVALID_OPTION_ERROR = /Invalid Option|Unexpected option value/u;
 
 let StylelintPlugin: typeof StylelintPluginFactory;
 const createdDirs: string[] = [];
@@ -39,6 +41,7 @@ beforeAll(async () => {
 // These hooks are plain functions here. The test calls them in a chosen order
 // and checks the result, without a full Vite server.
 interface CallablePlugin {
+  buildEnd?: () => Promise<void>;
   buildStart?: () => Promise<void>;
   closeBundle?: () => void;
   configResolved?: (config: unknown) => void;
@@ -89,6 +92,35 @@ describe("plugin creation", () => {
     expect(() =>
       StylelintPlugin({ include: ["", "src/**/*.css"], test: true }),
     ).not.toThrow();
+  });
+
+  it("decides apply from process.env.VITEST, not config.mode", () => {
+    const applyPlugin = (plugin: Plugin, command: ConfigEnv["command"]) => {
+      const hook = plugin.apply;
+      if (typeof hook !== "function") {
+        throw new Error("apply hook is not a function");
+      }
+      const config: UserConfig = { mode: "test" };
+      const env: ConfigEnv = { command, mode: "test" };
+      return hook(config, env);
+    };
+    const original = process.env.VITEST;
+    try {
+      delete process.env.VITEST;
+      expect(applyPlugin(StylelintPlugin({}), "serve")).toBe(true);
+      expect(applyPlugin(StylelintPlugin({ build: true }), "build")).toBe(true);
+      expect(applyPlugin(StylelintPlugin({}), "build")).toBe(false);
+
+      process.env.VITEST = "true";
+      expect(applyPlugin(StylelintPlugin({}), "serve")).toBe(false);
+      expect(applyPlugin(StylelintPlugin({ test: true }), "serve")).toBe(true);
+    } finally {
+      if (original === undefined) {
+        delete process.env.VITEST;
+      } else {
+        process.env.VITEST = original;
+      }
+    }
   });
 });
 
@@ -164,6 +196,59 @@ describe("Vite build", () => {
       }),
     ).rejects.toThrow("color-no-invalid-hex");
   });
+
+  it("fails the build on an invalid Stylelint rule option", async () => {
+    const dir = await makeProject({
+      "src/main.js": 'import "./a.css";\n',
+      "src/a.css": "a {\n  color: #fff;\n}\n",
+    });
+    await expect(
+      build({
+        build: {
+          rolldownOptions: { input: path.join(dir, "src/main.js") },
+          write: false,
+        },
+        configFile: false,
+        logLevel: "silent",
+        plugins: [
+          StylelintPlugin({
+            build: true,
+            cache: false,
+            config: { rules: { "color-no-invalid-hex": "bogus" } },
+            test: true,
+          }),
+        ],
+        root: dir,
+      }),
+    ).rejects.toThrow(INVALID_OPTION_ERROR);
+  });
+
+  it("fails the build at startup when lintOnStart is true", async () => {
+    const dir = await makeProject({
+      "src/main.js": "",
+      "src/a.css": "a {\n  color: #zzz;\n}\n",
+    });
+    await expect(
+      build({
+        build: {
+          rolldownOptions: { input: path.join(dir, "src/main.js") },
+          write: false,
+        },
+        configFile: false,
+        logLevel: "silent",
+        plugins: [
+          StylelintPlugin({
+            build: true,
+            cache: false,
+            config: { rules: { "color-no-invalid-hex": true } },
+            lintOnStart: true,
+            test: true,
+          }),
+        ],
+        root: dir,
+      }),
+    ).rejects.toThrow("color-no-invalid-hex");
+  });
 });
 
 describe("worker", () => {
@@ -196,6 +281,207 @@ describe("worker", () => {
     // fix is on disk when `build` returns.
     expect(await readFile(path.join(dir, "src/a.css"), "utf8")).toBe(
       "a {\n  color: #FFF;\n}\n",
+    );
+  });
+
+  it.each([
+    ["formatter function", { formatter: () => "" }, "formatter"],
+    [
+      "customSyntax object",
+      {
+        customSyntax: {
+          parse: () => {
+            throw new Error("unused");
+          },
+        },
+      },
+      "customSyntax",
+    ],
+  ])(
+    "rejects a non-cloneable %s with a clear option name",
+    async (_, badOptions, optionName) => {
+      const dir = await makeProject({
+        "src/main.js": "",
+        "src/a.css": "a {}\n",
+      });
+      await expect(
+        build({
+          build: {
+            rolldownOptions: { input: path.join(dir, "src/main.js") },
+            write: false,
+          },
+          configFile: false,
+          logLevel: "silent",
+          plugins: [
+            StylelintPlugin({
+              build: true,
+              cache: false,
+              config: { rules: {} },
+              lintInWorker: true,
+              test: true,
+              ...badOptions,
+            }),
+          ],
+          root: dir,
+        }),
+      ).rejects.toThrow(
+        new RegExp(
+          `lintInWorker cannot pass non-cloneable option\\(s\\): ${optionName}`,
+          "u",
+        ),
+      );
+    },
+  );
+
+  it("loads a relative formatter path string inside the worker", async () => {
+    const dir = await makeProject({
+      "src/main.js": 'import "./a.css";\n',
+      "src/a.css": "a {\n  color: #zzz;\n}\n",
+      "formatter.mjs": `import { writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+export default (results) => {
+  writeFileSync(
+    fileURLToPath(new URL("./formatter-ran.txt", import.meta.url)),
+    String(results.length),
+  );
+  return "";
+};
+`,
+    });
+    await build({
+      build: {
+        rolldownOptions: { input: path.join(dir, "src/main.js") },
+        write: false,
+      },
+      configFile: false,
+      logLevel: "silent",
+      plugins: [
+        StylelintPlugin({
+          build: true,
+          cache: false,
+          config: { rules: { "color-no-invalid-hex": true } },
+          formatter: "./formatter.mjs",
+          lintInWorker: true,
+          test: true,
+        }),
+      ],
+      root: dir,
+    });
+
+    expect(await readFile(path.join(dir, "formatter-ran.txt"), "utf8")).toBe(
+      "1",
+    );
+  });
+
+  it("reports an unexpected worker exit once and recreates the worker", async () => {
+    const dir = await makeProject({
+      "src/a.css": "a {}\n",
+      "flaky-stylelint.mjs": `import { existsSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const exitedMarker = fileURLToPath(new URL("./exited-once.txt", import.meta.url));
+const lintMarker = fileURLToPath(new URL("./linted-once.txt", import.meta.url));
+
+if (!existsSync(exitedMarker)) {
+  writeFileSync(exitedMarker, "1");
+  process.exit(1);
+}
+
+export default {
+  formatters: { string: Promise.resolve(() => "") },
+  lint: async (options) => {
+    writeFileSync(lintMarker, "1");
+    return { cwd: options.cwd ?? "", results: [], errored: false, report: "" };
+  },
+};
+`,
+    });
+    const error = vi.fn();
+    const warn = vi.fn();
+    const plugin = StylelintPlugin({
+      build: true,
+      cache: false,
+      lintInWorker: true,
+      stylelintPath: "./flaky-stylelint.mjs",
+      test: true,
+    }) as unknown as CallablePlugin;
+    plugin.configResolved?.({
+      command: "build",
+      logger: { error, warn },
+      root: dir,
+    });
+    await plugin.buildStart?.();
+    await vi.waitFor(() => {
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining("exited unexpectedly with code 1"),
+        expect.anything(),
+      );
+    });
+
+    const { transform } = plugin;
+    const runTransform =
+      typeof transform === "function" ? transform : transform?.handler;
+    await runTransform?.call(
+      {},
+      "",
+      normalizePath(path.join(dir, "src/a.css")),
+    );
+    await plugin.buildEnd?.();
+
+    expect(
+      error.mock.calls.filter(([message]) =>
+        String(message).includes("exited unexpectedly"),
+      ),
+    ).toHaveLength(1);
+    expect(warn).not.toHaveBeenCalled();
+    expect(await readFile(path.join(dir, "linted-once.txt"), "utf8")).toBe("1");
+  });
+
+  it("warns when a serve worker does not flush within 10 s", async () => {
+    const dir = await makeProject({
+      "src/a.css": "a {}\n",
+      "hanging-stylelint.mjs": `export default {
+  formatters: { string: Promise.resolve(() => "") },
+  lint: () => new Promise(() => {}),
+};
+`,
+    });
+    const warn = vi.fn();
+    const plugin = StylelintPlugin({
+      cache: false,
+      dev: true,
+      lintInWorker: true,
+      stylelintPath: "./hanging-stylelint.mjs",
+      test: true,
+    }) as unknown as CallablePlugin;
+    plugin.configResolved?.({
+      command: "serve",
+      logger: { warn },
+      root: dir,
+    });
+    await plugin.buildStart?.();
+    const { transform } = plugin;
+    const runTransform =
+      typeof transform === "function" ? transform : transform?.handler;
+    await runTransform?.call(
+      {},
+      "",
+      normalizePath(path.join(dir, "src/a.css")),
+    );
+
+    vi.useFakeTimers();
+    let ending: Promise<void> | undefined;
+    try {
+      ending = plugin.buildEnd?.();
+      await vi.advanceTimersByTimeAsync(10_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    await ending;
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("did not finish within 10 s"),
     );
   });
 
@@ -235,6 +521,69 @@ describe("worker", () => {
 });
 
 describe("main thread", () => {
+  it("logs lint errors at serve startup without rejecting createServer", async ({
+    onTestFinished,
+  }) => {
+    const dir = await makeProject({ "src/a.css": "a { color: #zzz; }\n" });
+    const logger = createLogger("silent");
+    const errors = vi.spyOn(logger, "error");
+    const server = await createServer({
+      configFile: false,
+      customLogger: logger,
+      plugins: [
+        StylelintPlugin({
+          cache: false,
+          config: { rules: { "color-no-invalid-hex": true } },
+          lintOnStart: true,
+          test: true,
+        }),
+      ],
+      root: dir,
+      server: { middlewareMode: true, ws: false },
+    });
+    onTestFinished(() => server.close());
+
+    expect(
+      errors.mock.calls.some(([message]) =>
+        String(message).includes("color-no-invalid-hex"),
+      ),
+    ).toBe(true);
+  });
+
+  it("injects the overlay preamble and serves the runtime module", async ({
+    onTestFinished,
+  }) => {
+    const dir = await makeProject({
+      "index.html": "<!doctype html><html><body></body></html>",
+    });
+    const server = await createServer({
+      configFile: false,
+      logLevel: "silent",
+      plugins: [
+        StylelintPlugin({
+          cache: false,
+          customOverlay: true,
+          test: true,
+        }),
+      ],
+      root: dir,
+      server: { middlewareMode: true },
+    });
+    onTestFinished(() => server.close());
+
+    const html = await server.transformIndexHtml(
+      "/index.html",
+      "<!doctype html><html><body></body></html>",
+    );
+    expect(html).toContain("/@vite-plugin-stylelint-runtime");
+    expect(html).toContain("inject({ overlayConfig: true })");
+
+    const runtime = await server.transformRequest(
+      "/@vite-plugin-stylelint-runtime",
+    );
+    expect(runtime?.code).toContain("vite-plugin-stylelint-overlay");
+  });
+
   it("reports a Stylelint start failure before the first lint", async ({
     onTestFinished,
   }) => {
@@ -336,6 +685,30 @@ describe("custom overlay", () => {
       vi.useRealTimers();
     }
   });
+
+  it.each([
+    ["hmr", { hmr: false }],
+    ["ws", { ws: false }],
+  ])(
+    "disables the overlay and warns when server.%s is false",
+    (_, serverOptions) => {
+      const warn = vi.fn();
+      const plugin = StylelintPlugin({
+        customOverlay: true,
+        test: true,
+      }) as unknown as CallablePlugin;
+      plugin.configResolved?.({
+        command: "serve",
+        logger: { warn },
+        root: "/tmp",
+        server: serverOptions,
+      });
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("customOverlay needs Vite's WebSocket"),
+      );
+      expect(plugin.transformIndexHtml?.()).toBeUndefined();
+    },
+  );
 
   it("stops the degrade warning when the server closes early", () => {
     vi.useFakeTimers();

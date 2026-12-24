@@ -14,16 +14,15 @@ export const PLUGIN_NAME = "vite:stylelint";
 export const WS_RUNTIME_LOADED_EVENT = "vite:stylelint:runtime-loaded";
 export const WS_OVERLAY_EVENT = "vite:stylelint:overlay";
 
-// Virtual module IDs for the custom overlay runtime.
+// Virtual module ID for the custom overlay runtime.
 export const RUNTIME_CLIENT_RUNTIME_PATH = "/@vite-plugin-stylelint-runtime";
-export const RUNTIME_CLIENT_ENTRY_PATH =
-  "/@vite-plugin-stylelint-runtime-entry";
 
-// Plugin-specific option keys. `StylelintPluginOptions extends StylelintLinterOptions`,
-// so plugin and stylelint options share one namespace. getOptions destructures these
-// to apply defaults; getStylelintLinterOptions excludes them so they aren't forwarded
-// to stylelint.lint(). `cache`, `cacheLocation`, `fix`, etc. are intentionally absent —
-// they are real stylelint options the plugin forwards by design.
+// Plugin-specific option keys. `StylelintPluginOptions` inherits the Stylelint
+// options (except `formatter`, widened to accept a path), so both share one
+// namespace. getOptions destructures these to apply defaults;
+// getStylelintLinterOptions excludes them so they aren't forwarded to
+// stylelint.lint(). `cache`, `cacheLocation`, `fix`, etc. are intentionally
+// absent — they are real stylelint options the plugin forwards by design.
 export const PLUGIN_OPTION_KEYS = [
   "test",
   "dev",
