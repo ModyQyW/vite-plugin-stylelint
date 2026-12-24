@@ -46,7 +46,7 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 - 默认值：`false`
 - 引入：v5.0.1
 
-是否在 `test` 模式下运行 Stylelint。见 [命令行界面](https://cn.vitejs.dev/guide/#command-line-interface) 和 [配置 Vitest](https://cn.vitest.dev/guide/)。
+Vitest 运行 Vite 时（`process.env.VITEST`）运行 Stylelint。普通 `vite --mode test` 不会生效。见 [配置 Vitest](https://cn.vitest.dev/guide/)。
 
 ### `dev`
 
@@ -109,15 +109,15 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 - 默认值：`"stylelint"`
 - 引入：v2.0.0
 
-用于校验的 Stylelint 路径。底层用 [dynamic import](https://javascript.info/modules-dynamic-imports) 加载。请先读 [Vite server.fs 选项](https://cn.vitejs.dev/config/server-options.html#server-fs-strict)。
+用于校验的 Stylelint 路径。底层用 [dynamic import](https://javascript.info/modules-dynamic-imports) 加载。相对路径按 Vite 的 `root` 解析。请先读 [Vite server.fs 选项](https://cn.vitejs.dev/config/server-options#server-fs-strict)。
 
 ### `formatter`
 
-- 类型：`string`
+- 类型：`string | function`
 - 默认值：`"string"`
 - 引入：v1.0.0
 
-格式化器的名称、路径或函数。插件把它传给 [Stylelint 的格式化器选项](https://stylelint.io/user-guide/usage/options#formatter)，把校验结果转成人类或机器可读的字符串。
+格式化器的名称、路径或函数。插件自己格式化过滤后的结果，支持的名称、路径和函数签名与 [Stylelint 的格式化器选项](https://stylelint.io/user-guide/options/#formatter)一致。相对路径按 Vite 的 `root` 解析。格式化器文件必须默认导出函数。
 
 ### `lintInWorker`
 
@@ -125,11 +125,13 @@ description: "插件接受的全部选项：fix、cache 等 Stylelint 共享选�
 - 默认值：`false`
 - 引入：v4.3.0
 
-在 [worker](https://nodejs.org/api/worker_threads.html#portpostmessagevalue-tran) 里校验。
+在 [worker](https://nodejs.org/api/worker_threads.html) 里校验。
 
 放到 worker 里校验，Vite 跑得更快。代价是构建不会因为 Stylelint 报错停下来，Vite 原生遮罩层也没了。终端照样打印错误。开 `lintInWorker` 时自定义遮罩层依然可用。
 
-构建收尾时会等 worker 跑完手头的校验任务再停掉它，最多等 120 秒。超过这个时间，插件会停掉 worker，并警告可能有结果缺失。
+插件会把选项克隆进 worker。不能克隆的选项，例如格式化器函数或带函数的 `customSyntax` 对象，会直接报错。请改用格式化器名称或路径字符串，或者关掉 `lintInWorker`。
+
+构建收尾时会等 worker 跑完手头的校验任务再停掉它，最多等 120 秒，`serve` 下最多等 10 秒。超过这个时间，插件会停掉 worker，并警告可能有结果缺失。
 
 [vite-plugin-checker](https://github.com/fi3ework/vite-plugin-checker) 解决的是同一个问题。挑一个顺手的就行。
 
@@ -156,6 +158,8 @@ interface CustomOverlayOptions {
 
 面板跟随当前结果。文件不再报告问题后，面板移除该文件。文件被删除后，面板也移除它。
 
+运行时使用 Vite 的 WebSocket。关掉 `server.hmr` 或 `server.ws` 时，插件警告一次，并退回 Vite 原生遮罩层或终端输出。
+
 - `false`：保留 Vite 原生遮罩层。配合 `lintInWorker` 时完全没有遮罩层。
 - `true`：使用自定义遮罩层，默认样式。
 - `{...}`：使用自定义遮罩层，按给定配置定制样式。
@@ -169,6 +173,8 @@ interface CustomOverlayOptions {
 - 引入：v3.0.0
 
 在 `buildStart` 钩子里，把 `include` 匹配到的文件校验一次。
+
+`serve` 下，校验报错会记录到日志，开发服务器仍然启动。`build` 下，校验报错会让构建失败。
 
 没有缓存、又没开 `lintInWorker` 时，Vite 第一次启动会明显变慢。
 

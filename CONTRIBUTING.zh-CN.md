@@ -4,7 +4,7 @@
 
 ## 前置条件
 
-- Node.js 26。
+- Node.js 24（见 `.node-version`；根 `engines` 允许 `^22.22.2 || >=24.15.0`，CI 测试 22、24 和 26）。
 - pnpm 12（通过 `only-allow` 强制）。具体版本由 `package.json` 的 `packageManager` 固定。
 - 想跑示例的话，需要 Stylelint v18。
 
@@ -43,7 +43,7 @@ pnpm -C examples/react-ts dev
 提 PR 之前，把 CI 会跑的命令在本地跑一遍：
 
 ```sh
-pnpm fix && pnpm check && pnpm typecheck && pnpm test && pnpm build && pnpm -r --filter=./examples/* run build
+pnpm fix && pnpm check && pnpm typecheck && pnpm test && pnpm build && pnpm docs:build && pnpm -r --filter=./examples/* run build
 ```
 
 最后一条会用本地构建的插件跑一遍示例，能抓到单元测试看不到的运行时问题。
@@ -64,7 +64,7 @@ flowchart TD
   subgraph Linter["Linter 深模块（linter.ts）"]
     CreateLinter["createLinter(options)<br/>lint(ids, context) / lintAll(context)"]
     LintFiles["lintFiles<br/>调度：<br/>lint（exclude 作为否定 glob）→ 过滤 → report"]
-    FilterResults["filterResults<br/>纯数据：(linterResult, options) → { results, textType }"]
+    FilterResults["filterResults<br/>纯数据：(linterResult, options) → { results, textType, errored }"]
     Report["report<br/>format + emit（context.error / console.log）"]
     ShouldIgnore["shouldIgnoreModule<br/>虚拟模块 / filter / vue-svelte style 语义"]
   end
@@ -95,21 +95,23 @@ flowchart TD
 ### 关键设计规则
 
 - **`Linter` 是唯一知道怎么调度一次 lint 的地方。** Adapter 把外部世界（Vite 钩子、worker 消息）翻译成 `lint(ids)` / `lintAll()` 调用，自己绝不拼 `stylelint.lint(...)` 加 formatter。
-- **`context` 是 per-call 参数，不是闭包变量。** Vite 的 transform 钩子是并发执行的：共享的 context 会在并发 lint 之间被覆盖，emit 就会跑到别的模块的 `PluginContext` 上。主线程 adapter 在调用时传 `this`；worker 不传，只输出到 stdout。
+- **`context` 是 per-call 参数，不是闭包变量。** Vite 的 transform 钩子是并发执行的：共享的 context 会在并发 lint 之间被覆盖，emit 就会跑到别的模块的 `PluginContext` 上。主线程 adapter 在调用时传 `this`，`serve` 的 `buildStart` 钩子传一个不抛异常的 logger adapter；worker 不传，只输出到 stdout。
 - **`adapters` 是两个 adapter 之间的接缝。** `createLinter(options, adapters)` 接受可选的 `emit`（写出格式化文本）、`onOverlayPayload`（发送结构化遮罩数据）和 `onError`（报告 Stylelint 启动失败）。
-- **`buildEnd` 等校验队列排空后才停止 worker。** 主线程等待 `flush` 回复，最多等 120 秒，超时会发出警告。之后终止 worker 并清除引用。下一轮 watch 构建会创建新 worker。
+- **`buildEnd` 等校验队列排空后才停止 worker。** 主线程等待 `flush` 回复，构建时最多等 120 秒，`serve` 下最多等 10 秒，超时会发出警告。之后终止 worker 并清除引用。下一轮 watch 构建会创建新 worker。创建 worker 前先检查选项是否能被 structured clone，崩溃的 worker 会在下一次校验时按需重建。
 - **同一轮构建共用一次全项目校验。** 关闭 `lintDirtyOnly` 后，后续 transform 共用首次扫描。开发模式下，匹配的文件发生变化后，下一次匹配的 transform 会重新扫描。全项目扫描会替换遮罩表，因此已经不在磁盘上的文件会失去自己的条目。
 - **被排除的文件不会交给 Stylelint。** Stylelint 在 `lint()` 内部写入修复，所以全项目扫描把每个 `exclude` 模式作为否定 glob 传入。被排除的文件既不会上报，也不会被改写。
-- **`filterResults` 只处理纯数据。** `(linterResult, options) → { results, textType }`，没有 I/O，也没有 stylelint 实例，emit 过滤和 textType 的判断靠它来测。它会改传入的对象：关掉 `emitError` 时会把 `linterResult.errored` 清成 `false`，让严重级别和过滤后的结果对得上。`report`（format + emit）保持私有，由 `createLinter` 和示例覆盖。
+- **`filterResults` 只处理纯数据。** `(linterResult, options) → { results, textType, errored }`，没有 I/O，也没有 stylelint 实例，emit 过滤和 textType 的判断靠它来测。它不改传入的对象。无效选项警告和解析错误会保留，并始终走错误通道。`report`（format + emit）保持私有，由 `createLinter` 和示例覆盖。
 - **worker 的颜色和主线程一致。** worker 的 stdout 是管道不是 TTY，picocolors 在模块加载时就会关掉颜色。`index.ts` 通过 `getWorkerEnv` 把主线程的颜色支持传过去，尊重用户显式设置的 `NO_COLOR` / `FORCE_COLOR`，只有父进程是 TTY 时才强制开颜色。
 - **`.vue` / `.svelte` 的 style 语义和 ESLint 插件相反。** Stylelint 校验的是 `<style>` 块，所以 `xxx.vue?type=style` / `yyy.svelte?type=style` 模块保留，不带 `?type=style` 的普通 `.vue` / `.svelte` 模块忽略。见 `shouldIgnoreModule`。
-- **插件选项和 Stylelint 选项共用一个命名空间。** `StylelintPluginOptions extends StylelintLinterOptions`。`PLUGIN_OPTION_KEYS`（`constants.ts`）在 `getStylelintLinterOptions` 里用排除法把两者分开。**新增插件选项时必须把字段名加进 `PLUGIN_OPTION_KEYS`**，否则它会被悄悄透传给 `stylelint.lint()`。`cache`、`cacheLocation`、`fix` 故意不在列表里，它们是真实的 Stylelint 选项，插件本来就要透传。
+- **插件选项和 Stylelint 选项共用一个命名空间。** `StylelintPluginOptions` 继承 `StylelintLinterOptions` 的其余字段，`formatter` 放宽为接受路径字符串。`PLUGIN_OPTION_KEYS`（`constants.ts`）在 `getStylelintLinterOptions` 里用排除法把两者分开。**新增插件选项时必须把字段名加进 `PLUGIN_OPTION_KEYS`**，否则它会被悄悄透传给 `stylelint.lint()`。`cache`、`cacheLocation`、`fix` 故意不在列表里，它们是真实的 Stylelint 选项，插件本来就要透传。
 
 ### 自定义遮罩层
 
 `serve` 下开启 `customOverlay` 时，`index.ts` 通过 `transformIndexHtml` 注入运行时，等浏览器 ping 回 `vite:stylelint:runtime-loaded`，之后才把数据推到 `vite:stylelint:overlay`。
 
 数据可能在 ping 之前到达，也可能在 `configureServer` 之前到达。这类数据先存在 `pendingPayload`，收到 ping 时插件补发。worker 模式下由 worker 通过 `parentPort` 把数据转给主线程，走同一条路径。
+
+关掉 `server.hmr` 或 `server.ws` 时，`configResolved` 警告一次并禁用自定义遮罩层，退回终端输出。
 
 返回 HTML 入口时启动降级计时。如果 `OVERLAY_DEGRADE_GRACE_MS`（2000 毫秒）内没有收到 ping，说明运行时加载失败。插件警告一次，并停止推送。之后收到 ping 时恢复推送。服务关闭时，`closeBundle` 清除计时器。
 
@@ -139,6 +141,6 @@ docs/
 
 ## 提交
 
-- CI 在 Linux、macOS、Windows 上分别用 Node.js 22、24、26 跑 `pnpm check`、`pnpm build`、示例构建、`pnpm test` 和 `pnpm typecheck`。项目没有 git hook，推之前自己跑一遍。
+- CI 在 Linux、macOS、Windows 上分别用 Node.js 22、24、26 跑 `pnpm check`、`pnpm build`、示例构建、`pnpm test`、`pnpm typecheck` 和 `pnpm docs:build`。项目没有 git hook，推之前自己跑一遍。发布工作流在发布前运行 `pnpm check`、`pnpm typecheck` 和 `pnpm test`。
 - `pnpm release`（lerna）会通过 `preversion` 跑 `pnpm fix`、`pnpm typecheck` 和 `pnpm test`。
 - 提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/)（`feat:`、`fix:`、`refactor:`、`docs:`、`chore:`）。

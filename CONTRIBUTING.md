@@ -4,7 +4,7 @@ Thanks for your interest in contributing! This guide covers the architecture and
 
 ## Prerequisites
 
-- Node.js 26.
+- Node.js 24 (`.node-version`; root `engines` allows `^22.22.2 || >=24.15.0`, and CI tests 22, 24 and 26).
 - pnpm 12 (enforced via `only-allow`). `packageManager` in `package.json` pins the exact version.
 - Stylelint v18 if you want to run the example.
 
@@ -43,7 +43,7 @@ The example links to the core package via `workspace:*`, so it consumes whatever
 Before opening a PR, run the same commands CI runs:
 
 ```sh
-pnpm fix && pnpm check && pnpm typecheck && pnpm test && pnpm build && pnpm -r --filter=./examples/* run build
+pnpm fix && pnpm check && pnpm typecheck && pnpm test && pnpm build && pnpm docs:build && pnpm -r --filter=./examples/* run build
 ```
 
 The last command builds the example with the local plugin build, so it catches runtime problems the unit tests cannot see.
@@ -64,7 +64,7 @@ flowchart TD
   subgraph Linter["Linter deep module (linter.ts)"]
     CreateLinter["createLinter(options)<br/>lint(ids, context) / lintAll(context)"]
     LintFiles["lintFiles<br/>dispatcher:<br/>lint (exclude as negated globs) → filter → report"]
-    FilterResults["filterResults<br/>plain data: (linterResult, options) → { results, textType }"]
+    FilterResults["filterResults<br/>plain data: (linterResult, options) → { results, textType, errored }"]
     Report["report<br/>format + emit (context.error / console.log)"]
     ShouldIgnore["shouldIgnoreModule<br/>virtual / filter / vue-svelte style semantics"]
   end
@@ -95,21 +95,23 @@ flowchart TD
 ### Key design rules
 
 - **The `Linter` is the only place that schedules a lint pass.** Adapters translate their outside world (Vite hooks, worker messages) into `lint(ids)` / `lintAll()` calls. They never assemble `stylelint.lint(...)` plus a formatter themselves.
-- **`context` is a per-call parameter, not a captured closure.** Vite runs transform hooks concurrently, so a shared context would be overwritten between concurrent lints and emit would reach the wrong module's `PluginContext`. The main-thread adapter passes `this` at call time; the worker omits it and emits to stdout only.
+- **`context` is a per-call parameter, not a captured closure.** Vite runs transform hooks concurrently, so a shared context would be overwritten between concurrent lints and emit would reach the wrong module's `PluginContext`. The main-thread adapter passes `this` at call time, and the serve `buildStart` hook passes a non-throwing logger adapter; the worker omits it and emits to stdout only.
 - **`adapters` is the seam between the two adapters.** `createLinter(options, adapters)` takes an optional `emit` (how to write formatted text), `onOverlayPayload` (where structured overlay data goes) and `onError` (where a Stylelint start failure goes).
-- **`buildEnd` flushes the worker before it stops it.** The worker queues lint jobs; a `flush` message resolves only after the queue drains. The wait is limited to 120 s; after that, `index.ts` warns. `index.ts` then terminates the worker and clears the reference so a watch rebuild starts a fresh one.
+- **`buildEnd` flushes the worker before it stops it.** The worker queues lint jobs; a `flush` message resolves only after the queue drains. The wait is limited to 120 s in build and 10 s under `serve`; after that, `index.ts` warns. `index.ts` then terminates the worker and clears the reference so a watch rebuild starts a fresh one. Options are checked for structured-cloneability before the worker starts, and a crashed worker is recreated lazily on the next lint.
 - **Full-project scans are shared within a build.** With `lintDirtyOnly: false`, the first scan serves later transforms. In dev, a matching file change invalidates the scan before the next matching transform. A full scan replaces the overlay table, so a file that is no longer on disk loses its entry.
 - **Excluded files never reach Stylelint.** Stylelint writes fixes inside `lint()`, so a full-project scan passes each `exclude` pattern as a negated glob. An excluded file is neither reported nor rewritten.
-- **`filterResults` works on plain data.** `(linterResult, options) → { results, textType }`, no I/O and no Stylelint instance, which is why it carries the tests for the emit-filter and textType logic. It does mutate its input: turning `emitError` off clears `linterResult.errored` so the severity channel matches the filtered result. `report` (format + emit) stays private; `createLinter` and the example cover it.
+- **`filterResults` works on plain data.** `(linterResult, options) → { results, textType, errored }`, no I/O and no Stylelint instance, which is why it carries the tests for the emit-filter and textType logic. It does not mutate its input. Invalid option warnings and parse errors are kept and always use the error channel. `report` (format + emit) stays private; `createLinter` and the example cover it.
 - **Worker color matches the main thread.** A worker's stdout is a pipe, not a TTY, so picocolors disables color at module load. `index.ts` passes the main thread's color support through `getWorkerEnv`, honors explicit user overrides (`NO_COLOR` / `FORCE_COLOR`), and forces color on only when the parent is a TTY.
 - **`.vue` / `.svelte` style semantics are the opposite of the ESLint plugin.** Stylelint lints `<style>` blocks, so `xxx.vue?type=style` / `yyy.svelte?type=style` modules are kept while plain `.vue` / `.svelte` modules are ignored. See `shouldIgnoreModule`.
-- **Plugin options and Stylelint options share one namespace.** `StylelintPluginOptions extends StylelintLinterOptions`. `PLUGIN_OPTION_KEYS` (`constants.ts`) separates them by exclusion inside `getStylelintLinterOptions`. **Append every new plugin option to `PLUGIN_OPTION_KEYS`**, otherwise it is silently forwarded to `stylelint.lint()`. `cache`, `cacheLocation` and `fix` are absent on purpose: they are real Stylelint options the plugin forwards.
+- **Plugin options and Stylelint options share one namespace.** `StylelintPluginOptions` extends every `StylelintLinterOptions` field except `formatter`, which widens to accept a path string. `PLUGIN_OPTION_KEYS` (`constants.ts`) separates them by exclusion inside `getStylelintLinterOptions`. **Append every new plugin option to `PLUGIN_OPTION_KEYS`**, otherwise it is silently forwarded to `stylelint.lint()`. `cache`, `cacheLocation` and `fix` are absent on purpose: they are real Stylelint options the plugin forwards.
 
 ### Custom overlay
 
 Under `serve` with `customOverlay` enabled, `index.ts` injects the runtime through `transformIndexHtml`, waits for the browser to ping `vite:stylelint:runtime-loaded`, and only then pushes payloads over `vite:stylelint:overlay`.
 
 A payload can arrive before the ping, or before `configureServer` runs. It waits in `pendingPayload`, and the plugin sends it on the ping. In worker mode the worker forwards payloads to the main thread over `parentPort`, and they take the same path.
+
+When `server.hmr` or `server.ws` is disabled, `configResolved` warns once and disables the custom overlay, falling back to terminal output.
 
 The degrade timer starts when an HTML entry is served. If no ping arrives within `OVERLAY_DEGRADE_GRACE_MS` (2000 ms), the runtime could not load. The plugin warns once and stops pushing. A later ping resumes pushes. `closeBundle` clears the timer when the server closes.
 
@@ -139,6 +141,6 @@ Rspress generates `llms.txt`, `llms-full.txt` and a Markdown file per page durin
 
 ## Committing
 
-- CI runs `pnpm check`, `pnpm build`, the example builds, `pnpm test` and `pnpm typecheck` on Node.js 22, 24 and 26 across Linux, macOS and Windows. There is no git hook, so run the same commands locally before pushing.
+- CI runs `pnpm check`, `pnpm build`, the example builds, `pnpm test`, `pnpm typecheck` and `pnpm docs:build` on Node.js 22, 24 and 26 across Linux, macOS and Windows. There is no git hook, so run the same commands locally before pushing. The release workflow runs `pnpm check`, `pnpm typecheck` and `pnpm test` before publishing.
 - `pnpm release` (lerna) runs `pnpm fix`, `pnpm typecheck` and `pnpm test` through `preversion`.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`).

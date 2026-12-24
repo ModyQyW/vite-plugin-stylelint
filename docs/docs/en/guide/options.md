@@ -46,7 +46,7 @@ The path to the cache file.
 - Default: `false`
 - Since: v5.0.1
 
-Whether to run Stylelint in `test` mode. See [Command Line Interface](https://vitejs.dev/guide/#command-line-interface) and [Configuring Vitest](https://vitest.dev/guide/#configuring-vitest).
+Whether to run Stylelint when Vite runs under Vitest (`process.env.VITEST`). A plain `vite --mode test` run does not apply. See [Configuring Vitest](https://vitest.dev/guide/#configuring-vitest).
 
 ### `dev`
 
@@ -54,7 +54,7 @@ Whether to run Stylelint in `test` mode. See [Command Line Interface](https://vi
 - Default: `true`
 - Since: v3.2.0
 
-Whether to run Stylelint under `serve`. See [Command Line Interface](https://vitejs.dev/guide/#command-line-interface).
+Whether to run Stylelint under `serve`. See [Command Line Interface](https://vite.dev/guide/#command-line-interface).
 
 ### `build`
 
@@ -63,7 +63,7 @@ Whether to run Stylelint under `serve`. See [Command Line Interface](https://vit
 - Since: v3.2.0
 - Changed: v4.0.0 — the default became `false`.
 
-Whether to run Stylelint under `build`. See [Command Line Interface](https://vitejs.dev/guide/#command-line-interface).
+Whether to run Stylelint under `build`. See [Command Line Interface](https://vite.dev/guide/#command-line-interface).
 
 ### `include`
 
@@ -109,15 +109,15 @@ A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes each patte
 - Default: `"stylelint"`
 - Since: v2.0.0
 
-The path to the Stylelint used for linting. The plugin loads it with a [dynamic import](https://javascript.info/modules-dynamic-imports). Read [Vite server.fs options](https://vitejs.dev/config/server-options.html#server-fs-strict) first.
+The path to the Stylelint used for linting. The plugin loads it with a [dynamic import](https://javascript.info/modules-dynamic-imports). A relative path resolves against the Vite `root`. Read [Vite server.fs options](https://vite.dev/config/server-options#server-fs-strict) first.
 
 ### `formatter`
 
-- Type: `string`
+- Type: `string | function`
 - Default: `"string"`
 - Since: v1.0.0
 
-The formatter name, path or function. The plugin passes it to [Stylelint's formatter option](https://stylelint.io/user-guide/usage/options#formatter) to turn lint results into a human-readable or machine-readable string.
+The formatter name, path or function. The plugin formats the filtered results itself, using the same names, paths and signatures as [Stylelint's formatter option](https://stylelint.io/user-guide/options/#formatter). A relative path resolves against the Vite `root`. A formatter file must export a function as its default export.
 
 ### `lintInWorker`
 
@@ -125,11 +125,13 @@ The formatter name, path or function. The plugin passes it to [Stylelint's forma
 - Default: `false`
 - Since: v4.3.0
 
-Lint in a [worker](https://nodejs.org/api/worker_threads.html#portpostmessagevalue-tran).
+Lint in a [worker](https://nodejs.org/api/worker_threads.html).
 
 A worker keeps Vite fast. The trade-off: the build no longer stops on Stylelint errors, and Vite's native overlay is gone. The terminal still prints the errors. The custom overlay still works with `lintInWorker`.
 
-The build waits for the worker to finish its lint jobs before it stops the worker. The wait is limited to 120 s. After that, the plugin stops the worker and warns that results can be missing.
+The plugin clones the options into the worker. An option that cannot be cloned, such as a formatter function or a `customSyntax` object with functions, fails with an error. Use a formatter name or path string, or turn `lintInWorker` off.
+
+The build waits for the worker to finish its lint jobs before it stops the worker. The wait is limited to 120 s in build and 10 s under `serve`. After that, the plugin stops the worker and warns that results can be missing.
 
 [vite-plugin-checker](https://github.com/fi3ework/vite-plugin-checker) solves the same problem. Pick whichever fits your setup.
 
@@ -156,6 +158,8 @@ In an environment without a DOM entry (mini-programs, SSR, headless tests), the 
 
 The panel follows the current results. A file that no longer reports a problem leaves the panel. A deleted file also leaves the panel.
 
+The runtime uses Vite's WebSocket. When `server.hmr` or `server.ws` is disabled, the plugin warns once and falls back to Vite's native overlay or terminal output.
+
 - `false`: keep Vite's native overlay. With `lintInWorker` there is no overlay at all.
 - `true`: use the custom overlay with default styling.
 - `{...}`: use the custom overlay with the given styling.
@@ -169,6 +173,8 @@ This option applies under `serve` only. In `build` mode the native `context.erro
 - Since: v3.0.0
 
 Lint the files matched by `include` once, in the `buildStart` hook.
+
+Under `serve`, a lint error is logged and the server still starts. Under `build`, a lint error fails the build.
 
 Without a cache, and without `lintInWorker`, this makes Vite's first start noticeably slower.
 
