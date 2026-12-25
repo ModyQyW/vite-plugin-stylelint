@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [7.0.1](https://github.com/ModyQyW/vite-plugin-stylelint/compare/v7.0.0...v7.0.1) (2026-12-25)
+
+### Bug Fixes
+
+* **core:** handle lint errors, formatters, and worker lifecycle ([a65bf93](https://github.com/ModyQyW/vite-plugin-stylelint/commit/a65bf93c81bb0fb1b31451a650cc526f57560ff9)) - by @ModyQyW
+
 ## [7.0.0](https://github.com/ModyQyW/vite-plugin-stylelint/compare/v6.4.1...v7.0.0) (2026-12-10)
 
 ### ⚠ BREAKING CHANGES
