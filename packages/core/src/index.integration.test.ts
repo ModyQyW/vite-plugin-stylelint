@@ -15,6 +15,7 @@ import { build, createLogger, createServer, normalizePath } from "vite";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { WS_OVERLAY_EVENT, WS_RUNTIME_LOADED_EVENT } from "./constants";
 import type StylelintPluginFactory from "./index";
+import { makeCountingStylelintSource } from "./test-fixtures";
 
 // The worker path loads `worker.mjs` from next to the built entry, so these tests
 // run the built package. `beforeAll` rebuilds it to keep dist in step with src.
@@ -76,6 +77,39 @@ const makeProject = async (files: Record<string, string>) => {
     }),
   );
   return dir;
+};
+
+interface BuildEvent {
+  code: string;
+  error?: unknown;
+}
+
+interface BuildWatcher {
+  close: () => Promise<void>;
+  off: (event: "event", listener: (event: BuildEvent) => void) => void;
+  on: (event: "event", listener: (event: BuildEvent) => void) => void;
+}
+
+const isBuildWatcher = (value: unknown): value is BuildWatcher =>
+  typeof value === "object" &&
+  value !== null &&
+  "on" in value &&
+  "off" in value &&
+  "close" in value;
+
+const makeNextBuild = (watcher: BuildWatcher) => () => {
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  watcher.on("event", function onEvent(event) {
+    if (event.code === "BUNDLE_END" || event.code === "ERROR") {
+      watcher.off("event", onEvent);
+      if (event.code === "ERROR") {
+        reject(event.error);
+      } else {
+        resolve();
+      }
+    }
+  });
+  return promise;
 };
 
 afterEach(async () => {
@@ -520,6 +554,123 @@ export default {
   });
 });
 
+describe("watch lifecycle", () => {
+  it("reuses the linter across watch rebuilds and resets scan caches", async ({
+    onTestFinished,
+  }) => {
+    const root = await makeProject({
+      "stylelint.mjs": makeCountingStylelintSource({
+        initLog: "init.log",
+        lintLog: "lint.log",
+      }),
+      "src/a.css": "a { color: #fff; }\n",
+    });
+    const entry = path.join(root, "src/a.css");
+    const watcher = await build({
+      build: { rolldownOptions: { input: entry }, watch: {} },
+      configFile: false,
+      logLevel: "silent",
+      plugins: [
+        StylelintPlugin({
+          build: true,
+          cache: false,
+          include: ["src/**/*.css"],
+          lintDirtyOnly: false,
+          lintOnStart: true,
+          stylelintPath: path.join(root, "stylelint.mjs"),
+          test: true,
+        }),
+      ],
+      root,
+    });
+    if (!isBuildWatcher(watcher)) {
+      throw new Error("Vite did not start build watch mode");
+    }
+    onTestFinished(() => watcher.close());
+
+    const nextBuild = makeNextBuild(watcher);
+
+    await nextBuild();
+    expect(
+      (await readFile(path.join(root, "init.log"), "utf8")).trim().split("\n"),
+    ).toHaveLength(1);
+    const firstLints = (await readFile(path.join(root, "lint.log"), "utf8"))
+      .trim()
+      .split("\n");
+    expect(firstLints).toHaveLength(1);
+
+    const rebuilt = nextBuild();
+    await writeFile(entry, "a { color: #000; }\n");
+    await rebuilt;
+
+    expect(
+      (await readFile(path.join(root, "init.log"), "utf8")).trim().split("\n"),
+    ).toHaveLength(1);
+    const nextLints = (await readFile(path.join(root, "lint.log"), "utf8"))
+      .trim()
+      .split("\n");
+    expect(nextLints).toHaveLength(2);
+  });
+
+  it("reuses one worker and stylelint instance across watch rebuilds", async ({
+    onTestFinished,
+  }) => {
+    const root = await makeProject({
+      "stylelint.mjs": makeCountingStylelintSource({
+        initLog: "init.log",
+        lintLog: "lint.log",
+      }),
+      "src/a.css": "a { color: #fff; }\n",
+    });
+    const entry = path.join(root, "src/a.css");
+    const watcher = await build({
+      build: { rolldownOptions: { input: entry }, watch: {} },
+      configFile: false,
+      logLevel: "silent",
+      plugins: [
+        StylelintPlugin({
+          build: true,
+          cache: false,
+          include: ["src/**/*.css"],
+          lintDirtyOnly: false,
+          lintInWorker: true,
+          lintOnStart: true,
+          stylelintPath: path.join(root, "stylelint.mjs"),
+          test: true,
+        }),
+      ],
+      root,
+    });
+    if (!isBuildWatcher(watcher)) {
+      throw new Error("Vite did not start build watch mode");
+    }
+    onTestFinished(() => watcher.close());
+
+    const nextBuild = makeNextBuild(watcher);
+
+    await nextBuild();
+    expect(
+      (await readFile(path.join(root, "init.log"), "utf8")).trim().split("\n"),
+    ).toHaveLength(1);
+    const firstLints = (await readFile(path.join(root, "lint.log"), "utf8"))
+      .trim()
+      .split("\n");
+    expect(firstLints).toHaveLength(1);
+
+    const rebuilt = nextBuild();
+    await writeFile(entry, "a { color: #000; }\n");
+    await rebuilt;
+
+    expect(
+      (await readFile(path.join(root, "init.log"), "utf8")).trim().split("\n"),
+    ).toHaveLength(1);
+    const nextLints = (await readFile(path.join(root, "lint.log"), "utf8"))
+      .trim()
+      .split("\n");
+    expect(nextLints).toHaveLength(2);
+  });
+});
+
 describe("main thread", () => {
   it("logs lint errors at serve startup without rejecting createServer", async ({
     onTestFinished,
@@ -786,6 +937,8 @@ describe("custom overlay", () => {
       typeof transform === "function" ? transform : transform?.handler;
     await runTransform?.call(context, "", fileA);
     await writeFile(fileA, "a { color: #fff; }\n");
+    // Vite's watcher reports the change; the plugin drops the cached scan.
+    handlers.get("watcher:all")?.("change", fileA);
     await runTransform?.call(context, "", fileA);
 
     const payload = sent.at(-1)?.payload as {

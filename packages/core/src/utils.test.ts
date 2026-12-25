@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { createFilter, normalizePath } from "vite";
 import { describe, expect, it } from "vitest";
-import { toRootFilterRegExps } from "./utils";
+import { getOptions, toRootFilterRegExps } from "./utils";
 
 // `resolve` adds the drive letter on Windows, so build the ids from the
 // resolved root instead of hardcoding a POSIX path.
@@ -23,6 +23,44 @@ const hookFilter = (patterns: string | string[]) => {
   const regexps = toRootFilterRegExps(patterns, root);
   return (id: string) => regexps.some((regexp) => regexp.test(id));
 };
+
+const matchesAny = (patterns: string | string[], id: string) =>
+  toRootFilterRegExps(patterns, root).some((regexp) => regexp.test(id));
+
+describe("getOptions", () => {
+  it("keeps plugin options out of the Stylelint options", () => {
+    const { plugin, stylelint } = getOptions({
+      cache: false,
+      fix: true,
+      include: "src/**/*.css",
+      lintInWorker: true,
+    });
+
+    expect(plugin.include).toEqual(["src/**/*.css"]);
+    expect(plugin.lintInWorker).toBe(true);
+    expect(stylelint).toEqual({ cache: false, fix: true });
+    expect("cache" in plugin).toBe(false);
+  });
+
+  it("excludes nested node_modules with the default exclude", () => {
+    const { plugin } = getOptions({});
+
+    expect(plugin.exclude).toEqual(["**/node_modules/**"]);
+    const linterFilter = createFilter("**/*.css", plugin.exclude, {
+      resolve: root,
+    });
+    expect(linterFilter(`${root}/node_modules/pkg/a.css`)).toBe(false);
+    expect(matchesAny(plugin.exclude, `${root}/node_modules/pkg/a.css`)).toBe(
+      true,
+    );
+  });
+
+  it("drops empty include patterns", () => {
+    const { plugin } = getOptions({ include: ["", "src/**/*.css", ""] });
+
+    expect(plugin.include).toEqual(["src/**/*.css"]);
+  });
+});
 
 describe("toRootFilterRegExps", () => {
   it.each([
@@ -70,6 +108,15 @@ describe("toRootFilterRegExps", () => {
     expect(hookFilter("src/**/*.css")(`${root}/node_modules/x/src/a.css`)).toBe(
       false,
     );
+  });
+
+  it("matches nothing for an empty pattern list", () => {
+    expect(matchesAny([], `${root}/src/a.css`)).toBe(false);
+    expect(matchesAny("", `${root}/src/a.css`)).toBe(false);
+  });
+
+  it("rejects null-byte ids", () => {
+    expect(hookFilter("src/**/*.css")(`\0${root}/src/a.css`)).toBe(false);
   });
 
   it("escapes glob syntax in the root", () => {

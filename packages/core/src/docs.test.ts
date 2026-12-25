@@ -1,11 +1,27 @@
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PLUGIN_OPTION_KEYS } from "./constants";
 
 const docsRoot = resolve(import.meta.dirname, "../../../docs/docs");
 const stylelintOptions = ["fix", "cache", "cacheLocation"] as const;
-const expectedOptions = new Set([...stylelintOptions, ...PLUGIN_OPTION_KEYS]);
+const pluginOptions = [
+  "test",
+  "dev",
+  "build",
+  "include",
+  "exclude",
+  "stylelintPath",
+  "formatter",
+  "lintInWorker",
+  "lintOnStart",
+  "lintDirtyOnly",
+  "emitError",
+  "emitErrorAsWarning",
+  "emitWarning",
+  "emitWarningAsError",
+  "customOverlay",
+] as const;
+const expectedOptions = new Set([...stylelintOptions, ...pluginOptions]);
 
 const getOptionHeadings = (markdown: string) =>
   [...markdown.matchAll(/^### `(?<option>[^`]+)`$/gmu)].map(

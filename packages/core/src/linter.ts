@@ -3,25 +3,28 @@ import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import pico from "picocolors";
 import { createFilter, normalizePath } from "vite";
+import { createBatchScheduler } from "./batch-scheduler";
 import {
   COLOR_MAPPING,
+  LINT_BATCH_WINDOW_MS,
   PLUGIN_NAME,
-  PLUGIN_OPTION_KEYS,
   STYLELINT_SEVERITY,
 } from "./constants";
 import type {
   Filter,
   FilterPattern,
   OverlayPayload,
+  PluginOptions,
+  ResolvedOptions,
+  SeverityOptions,
   StylelintFormatter,
   StylelintFormatterType,
   StylelintInstance,
   StylelintLinterOptions,
   StylelintLinterResult,
-  StylelintPluginOptions,
   TextType,
 } from "./types";
-import { toRootFilterRegExps } from "./utils";
+import { normalizePatterns, toRootFilterRegExps } from "./utils";
 
 const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/u;
 
@@ -37,15 +40,18 @@ export interface LinterContext {
 // runs transform hooks concurrently: a shared context would be overwritten between
 // concurrent lints, misrouting emit to the wrong module's PluginContext. Adapters
 // pass `this` at call time; the worker omits it (defaults to stdout-only emit).
-// `lint` accepts a single id or a batch (the main-thread adapter batches the
-// transform id together with its watch files); the worker always sends one id.
+// `lint` accepts a single id or a batch (the transform id together with its
+// watch files); concurrent calls are coalesced into one Stylelint call.
 export interface Linter {
   /** Drop the shared full-project scan when a matching file changes. */
   invalidate: (id: string) => void;
   lint: (ids: string | string[], context?: LinterContext) => Promise<void>;
   lintAll: (context?: LinterContext) => Promise<void>;
-  /** Drop the overlay entry of a deleted file, or of a deleted directory. */
+  lintMany: (ids: string[]) => Promise<void>;
+  /** Drop the overlay entry and scan cache of a deleted file or directory. */
   remove: (id: string) => void;
+  /** Forget scan caches at the start of a new build. */
+  reset: () => void;
 }
 
 /**
@@ -77,30 +83,6 @@ export interface LinterAdapters {
   onOverlayPayload?: OverlayPayloadSink;
 }
 
-// Any key NOT in PLUGIN_OPTION_KEYS is forwarded to stylelint.lint(). Real
-// stylelint options (cache, cacheLocation, fix, ...) stay in the spread.
-const getStylelintLinterOptions = (
-  options: StylelintPluginOptions,
-  root?: string,
-): StylelintLinterOptions => ({
-  ...Object.fromEntries(
-    Object.entries(options).filter(
-      ([key]) =>
-        !PLUGIN_OPTION_KEYS.includes(
-          key as (typeof PLUGIN_OPTION_KEYS)[number],
-        ),
-    ),
-  ),
-  allowEmptyInput: true,
-  // Stylelint formats a report that the plugin discards, because the plugin
-  // formats the filtered results itself. Give Stylelint a no-op formatter so it
-  // does not build that unused report.
-  formatter: () => "",
-  // Stylelint resolves a `files` glob against `cwd`. Default it to the Vite
-  // root, the base of the plugin filter, so both select the same files.
-  ...(options.cwd === undefined && root !== undefined ? { cwd: root } : {}),
-});
-
 // stylelintPath and formatter can both be runtime-selected specifiers, so a
 // static import cannot work here.
 const importModule = async (specifier: string) => {
@@ -118,11 +100,12 @@ const loadFormatter = async (
   if (typeof formatter === "function") {
     return formatter;
   }
-  const formatterNames = Object.keys(stylelintInstance.formatters);
+  const { formatters } = stylelintInstance;
+  const formatterNames = Object.keys(formatters);
   if (formatterNames.includes(formatter)) {
     // Membership was checked against the built-in names.
     const builtInName = formatter as StylelintFormatterType;
-    return await stylelintInstance.formatters[builtInName];
+    return await formatters[builtInName];
   }
   const formatterPath = isAbsolute(formatter)
     ? formatter
@@ -152,13 +135,13 @@ const loadFormatter = async (
 };
 
 const initializeStylelint = async (
-  options: StylelintPluginOptions,
+  plugin: PluginOptions,
   root?: string,
 ): Promise<{
   stylelintInstance: StylelintInstance;
   formatter: StylelintFormatter;
 }> => {
-  const { stylelintPath, formatter } = options;
+  const { stylelintPath, formatter } = plugin;
   const stylelintIsPath =
     isAbsolute(stylelintPath) ||
     stylelintPath.startsWith(".") ||
@@ -197,6 +180,9 @@ const isVirtualModule = (id: string) =>
   id.startsWith("virtual:") || id[0] === "\0" || !id.includes("/");
 
 const getFilePath = (id: string) => normalizePath(id).split("?")[0];
+
+const matchesPath = (key: string, path: string) =>
+  key === path || key.startsWith(`${path}/`);
 
 const hasStyleTypeQuery = (id: string) => {
   const queryIndex = id.indexOf("?");
@@ -260,7 +246,7 @@ interface FilteredResults {
 // its input. Exported for testing.
 export const filterResults = (
   linterResult: StylelintLinterResult,
-  options: StylelintPluginOptions,
+  options: SeverityOptions,
 ): FilteredResults => {
   let results = linterResult.results.filter((item) => !item.ignored);
   if (!options.emitError) {
@@ -281,6 +267,7 @@ export const filterResults = (
   }
   const kept: StylelintLinterResult["results"] = [];
   let errored = false;
+  let hasEffectiveError = false;
   for (const item of results) {
     const hasConfigProblem =
       item.invalidOptionWarnings.length > 0 || item.parseErrors.length > 0;
@@ -292,29 +279,31 @@ export const filterResults = (
       continue;
     }
     kept.push(item);
-    if (
+    const hasError =
       hasConfigProblem ||
       item.warnings.some(
         (warning) => warning.severity === STYLELINT_SEVERITY.ERROR,
-      )
-    ) {
+      );
+    const hasWarning = item.warnings.some(
+      (warning) => warning.severity === STYLELINT_SEVERITY.WARNING,
+    );
+    if (hasError) {
       errored = true;
     }
+    // An error stays an error unless flipped; a warning becomes an error when
+    // emitWarningAsError is on. Both flips can be active at once.
+    if (
+      (hasError && !options.emitErrorAsWarning) ||
+      (hasWarning && options.emitWarningAsError)
+    ) {
+      hasEffectiveError = true;
+    }
   }
-  return { results: kept, textType: deriveTextType(errored, options), errored };
-};
-
-// Severity channel for emission, derived from whether any error remains after
-// filtering and the emit-as-* flip options. Kept as a named helper so the
-// branches stay flat (Biome forbids nested ternaries).
-const deriveTextType = (
-  errored: boolean,
-  options: StylelintPluginOptions,
-): TextType => {
-  if (errored) {
-    return options.emitErrorAsWarning ? "warning" : "error";
-  }
-  return options.emitWarningAsError ? "error" : "warning";
+  return {
+    results: kept,
+    textType: hasEffectiveError ? "error" : "warning",
+    errored,
+  };
 };
 
 // Format filtered results and emit them through the adapter, or through
@@ -352,7 +341,7 @@ const report = (
  */
 export const buildOverlayPayload = (
   results: StylelintLinterResult["results"],
-  options: StylelintPluginOptions,
+  options: SeverityOptions,
 ): OverlayPayload => {
   const errorSeverity = options.emitErrorAsWarning ? "warning" : "error";
   const warningSeverity = options.emitWarningAsError ? "error" : "warning";
@@ -403,17 +392,22 @@ export class OverlayManager {
 
   /**
    * Drop the entry of a deleted file. A prefix match also drops every entry
-   * below a deleted directory.
+   * below a deleted directory. `changed` tells the caller whether it must push
+   * the new payload.
    */
-  remove(target: string): OverlayPayload | undefined {
+  remove(target: string): {
+    changed: boolean;
+    payload: OverlayPayload | undefined;
+  } {
     const path = normalizePath(target);
-    const prefix = `${path}/`;
+    let changed = false;
     for (const key of this.files.keys()) {
-      if (key === path || key.startsWith(prefix)) {
+      if (matchesPath(key, path)) {
         this.files.delete(key);
+        changed = true;
       }
     }
-    return this.snapshot();
+    return { changed, payload: changed ? this.snapshot() : undefined };
   }
 
   snapshot(): OverlayPayload | undefined {
@@ -425,35 +419,61 @@ export class OverlayManager {
 }
 
 export function createLinter(
-  options: StylelintPluginOptions,
+  resolved: ResolvedOptions,
   adapters?: LinterAdapters,
   root?: string,
 ): Linter {
+  const { plugin, stylelint } = resolved;
+  const includePatterns = normalizePatterns(plugin.include);
+  const excludePatterns = normalizePatterns(plugin.exclude);
+  if (includePatterns.length === 0) {
+    const noop = async () => {
+      // No files can match, so there is nothing to do.
+    };
+    return {
+      invalidate: noop,
+      lint: noop,
+      lintAll: noop,
+      lintMany: noop,
+      remove: noop,
+      reset: noop,
+    };
+  }
   // The hook filter uses the same expressions, so both accept the same modules,
   // with or without a query. Without a root, patterns resolve against
   // `process.cwd()`.
   const filterBase = root ?? process.cwd();
   const filter = createFilter(
-    toRootFilterRegExps(options.include, filterBase),
-    toRootFilterRegExps(options.exclude, filterBase),
+    toRootFilterRegExps(includePatterns, filterBase),
+    toRootFilterRegExps(excludePatterns, filterBase),
   );
   // Stylelint writes fixes inside `lint()`, so filtering its results afterwards
   // is too late. A negated glob keeps an excluded file out of the scan, the
   // report and the fix.
   const toScanPattern = (pattern: string) =>
-    options.cwd === undefined || root === undefined || isAbsolute(pattern)
+    stylelint.cwd === undefined || root === undefined || isAbsolute(pattern)
       ? pattern
       : normalizePath(resolve(root, pattern));
   const fullScanFiles = [
-    ...[options.include].flat().map(toScanPattern),
-    ...[options.exclude].flat().map((pattern) => `!${toScanPattern(pattern)}`),
+    ...includePatterns.map(toScanPattern),
+    ...excludePatterns.map((pattern) => `!${toScanPattern(pattern)}`),
   ];
-  const stylelintOptions = getStylelintLinterOptions(options, root);
+  const stylelintOptions: StylelintLinterOptions = {
+    ...stylelint,
+    allowEmptyInput: true,
+    // Stylelint formats a report that the plugin discards, because the plugin
+    // formats the filtered results itself. Give Stylelint a no-op formatter so
+    // it does not build that unused report.
+    formatter: () => "",
+    // Stylelint resolves a `files` glob against `cwd`. Default it to the Vite
+    // root, the base of the plugin filter, so both select the same files.
+    ...(stylelint.cwd === undefined && root !== undefined ? { cwd: root } : {}),
+  };
   let stylelintInstance: StylelintInstance;
   let formatter: StylelintFormatter;
 
   // Eager initialization: triggered at construction, awaited before each lint.
-  const ready = initializeStylelint(options, root).then((initialized) => {
+  const ready = initializeStylelint(plugin, root).then((initialized) => {
     ({ stylelintInstance, formatter } = initialized);
   });
   // Handle the rejection from the start. `ready` stays rejected for the lints
@@ -472,47 +492,119 @@ export function createLinter(
     ? new OverlayManager()
     : undefined;
 
+  // Files whose latest lint result was already reported by the current scan.
+  // A full scan replaces this set; a file change drops the affected entries.
+  const scannedFiles = new Set<string>();
+
+  const isPendingLint = (id: string) =>
+    !(
+      shouldIgnoreModule(id, filter) ||
+      scannedFiles.has(normalizePath(getFilePath(id)))
+    );
+
+  const forgetScannedPath = (target: string) => {
+    if (scannedFiles.size === 0) {
+      return;
+    }
+    const [path = ""] = normalizePath(target).split("?");
+    for (const key of scannedFiles) {
+      if (matchesPath(key, path)) {
+        scannedFiles.delete(key);
+      }
+    }
+  };
+
+  const rememberScanned = (
+    results: StylelintLinterResult["results"],
+    full: boolean,
+  ) => {
+    if (full) {
+      scannedFiles.clear();
+    }
+    for (const result of results) {
+      if (result.source) {
+        scannedFiles.add(normalizePath(result.source));
+      }
+    }
+  };
+
+  const pushOverlay = (
+    linterResult: StylelintLinterResult,
+    results: StylelintLinterResult["results"],
+    full: boolean,
+  ) => {
+    if (!(overlayManager && adapters?.onOverlayPayload)) {
+      return;
+    }
+    // Update the overlay for every file in this scan. A file that no longer
+    // reports must lose its old entry, even when another file still reports.
+    // A full scan replaces the table, so the entry of a deleted file goes away.
+    const visible = new Set(results.map((result) => result.source));
+    adapters.onOverlayPayload(
+      overlayManager.upsert(
+        {
+          results: [
+            ...buildOverlayPayload(results, plugin).results,
+            ...linterResult.results
+              .filter((result) => !visible.has(result.source))
+              .map((result) => ({
+                filePath: result.source ?? "",
+                messages: [],
+              })),
+          ],
+        },
+        full,
+      ),
+    );
+  };
+
   const lintFiles = async (
     files: FilterPattern,
     context?: LinterContext,
     full = false,
+    contextsByFile?: Map<string, LinterContext | undefined>,
   ) => {
+    const patterns = normalizePatterns(files);
+    if (patterns.length === 0) {
+      return;
+    }
     await ready;
     const linterResult = await stylelintInstance.lint({
       ...stylelintOptions,
-      files,
+      files: patterns,
     });
     // A file scan with no result changes nothing. A full scan with no result
     // continues, because it must clear the overlay table.
     if (!linterResult || (linterResult.results.length === 0 && !full)) {
       return;
     }
-    const filtered = filterResults(linterResult, options);
+    const filtered = filterResults(linterResult, plugin);
     const { results } = filtered;
-    // Update the overlay for every file in this scan. A file that no longer
-    // reports must lose its old entry, even when another file still reports.
-    // A full scan replaces the table, so the entry of a deleted file goes away.
-    if (overlayManager && adapters?.onOverlayPayload) {
-      const visible = new Set(results.map((result) => result.source));
-      adapters.onOverlayPayload(
-        overlayManager.upsert(
-          {
-            results: [
-              ...buildOverlayPayload(results, options).results,
-              ...linterResult.results
-                .filter((result) => !visible.has(result.source))
-                .map((result) => ({
-                  filePath: result.source ?? "",
-                  messages: [],
-                })),
-            ],
-          },
-          full,
-        ),
-      );
-    }
+    pushOverlay(linterResult, results, full);
+    rememberScanned(linterResult.results, full);
     // No problem left in these files: nothing to report.
     if (results.length === 0) {
+      return;
+    }
+    if (contextsByFile) {
+      // A batch from concurrent transform hooks reports each file through the
+      // PluginContext of the module that requested it.
+      for (const result of linterResult.results) {
+        const single = filterResults(
+          { ...linterResult, results: [result] },
+          plugin,
+        );
+        if (single.results.length === 0) {
+          continue;
+        }
+        report(
+          single,
+          linterResult,
+          formatter,
+          contextsByFile.get(normalizePath(result.source ?? "")),
+          adapters?.emit,
+        );
+      }
       return;
     }
     return report(filtered, linterResult, formatter, context, adapters?.emit);
@@ -522,45 +614,128 @@ export function createLinter(
   // Run it once per build and share it until a matching file changes.
   let lintAllPromise: Promise<void> | undefined;
   const lintAll = (context?: LinterContext) => {
-    if (options.lintDirtyOnly) {
+    if (plugin.lintDirtyOnly) {
       return lintFiles(fullScanFiles, context, true);
     }
     lintAllPromise ??= lintFiles(fullScanFiles, context, true);
     return lintAllPromise;
   };
 
+  const lintMany = async (ids: string[]) => {
+    const candidates = ids.filter(isPendingLint);
+    if (candidates.length === 0) {
+      return;
+    }
+    await ready;
+    if (!plugin.lintDirtyOnly) {
+      await lintAll();
+      return;
+    }
+    const files = [
+      ...new Set(candidates.map((id) => normalizePath(getFilePath(id)))),
+    ];
+    if (files.length === 0) {
+      return;
+    }
+    await lintFiles(files, undefined, false);
+  };
+
+  interface PendingLintCall {
+    context?: LinterContext;
+    ids: string[];
+    reject: (error: unknown) => void;
+    resolve: () => void;
+  }
+  const pendingLints: PendingLintCall[] = [];
+
+  const flushPendingLints = () => {
+    if (pendingLints.length === 0) {
+      return;
+    }
+    const calls = pendingLints.splice(0);
+    const active: PendingLintCall[] = [];
+    const files: string[] = [];
+    const contextsByFile = new Map<string, LinterContext | undefined>();
+    for (const call of calls) {
+      const pendingIds = call.ids.filter(isPendingLint);
+      if (pendingIds.length === 0) {
+        call.resolve();
+        continue;
+      }
+      active.push(call);
+      for (const id of pendingIds) {
+        const filePath = normalizePath(getFilePath(id));
+        if (!contextsByFile.has(filePath)) {
+          contextsByFile.set(filePath, call.context);
+          files.push(filePath);
+        }
+      }
+    }
+    if (files.length === 0) {
+      return;
+    }
+    void lintFiles(files, undefined, false, contextsByFile).then(
+      () => {
+        for (const call of active) {
+          call.resolve();
+        }
+      },
+      (error) => {
+        for (const call of active) {
+          call.reject(error);
+        }
+      },
+    );
+  };
+  const lintBatchScheduler = createBatchScheduler(
+    LINT_BATCH_WINDOW_MS,
+    flushPendingLints,
+  );
+
   return {
     invalidate: (id) => {
-      if (filter(id)) {
+      forgetScannedPath(id);
+      if (filter(normalizePath(id))) {
         lintAllPromise = undefined;
       }
     },
-    lint: async (ids, context) => {
-      await ready;
+    lint: (ids, context) => {
       const idList = Array.isArray(ids) ? ids : [ids];
-      // Collect the non-ignored ids, then run one lintFiles pass over them.
-      if (options.lintDirtyOnly) {
-        const filePaths = idList
-          .filter((id) => !shouldIgnoreModule(id, filter))
-          .map((id) => getFilePath(id));
-        if (filePaths.length === 0) {
-          return;
-        }
-        return lintFiles(filePaths, context);
+      const pendingIds = idList.filter(isPendingLint);
+      if (pendingIds.length === 0) {
+        return Promise.resolve();
       }
-      // lintDirtyOnly off: share the full-project scan, but only if at least
-      // one id survives the filter.
-      if (!idList.some((id) => !shouldIgnoreModule(id, filter))) {
-        return;
+      if (!plugin.lintDirtyOnly) {
+        return (async () => {
+          await ready;
+          await lintAll(context);
+        })();
       }
-      return lintAll(context);
+      return new Promise<void>((resolveLint, rejectLint) => {
+        pendingLints.push({
+          ids: pendingIds,
+          context,
+          resolve: resolveLint,
+          reject: rejectLint,
+        });
+        lintBatchScheduler.schedule();
+      });
     },
     lintAll,
+    lintMany,
     remove: (id) => {
+      forgetScannedPath(id);
       if (!(overlayManager && adapters?.onOverlayPayload)) {
         return;
       }
-      adapters.onOverlayPayload(overlayManager.remove(id));
+      const removed = overlayManager.remove(id);
+      if (removed.changed) {
+        adapters.onOverlayPayload(removed.payload);
+      }
+    },
+    reset: () => {
+      lintAllPromise = undefined;
+      scannedFiles.clear();
     },
   };
 }

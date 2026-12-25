@@ -1,5 +1,6 @@
 import type * as Stylelint from "stylelint";
 import type stylelint from "stylelint";
+import type { SerializedError } from "./serialized-error";
 
 export type FilterPattern = string | string[];
 export type Filter = (id: string) => boolean;
@@ -87,9 +88,9 @@ export interface StylelintPluginOptions
    */
   emitError: boolean;
   /**
-   * Emit found errors as warnings. Useful while prototyping.
+   * Emit found errors as warnings. Useful while prototyping. This flips the output channel only; the formatter still prints the original severity. When `emitWarningAsError` is on too, a promoted warning still counts as an error for the output channel.
    *
-   * 把发现的错误当警告输出。做原型时可以打开。
+   * 把发现的错误当警告输出。做原型时可以打开。这个选项只翻转输出通道，格式化器仍然打印原始级别。同时开了 `emitWarningAsError` 时，被提升的警告在输出通道里仍算错误。
    *
    * @default false
    */
@@ -103,9 +104,9 @@ export interface StylelintPluginOptions
    */
   emitWarning: boolean;
   /**
-   * Emit found warnings as errors. Disabled by default.
+   * Emit found warnings as errors. Disabled by default. This flips the output channel only; the formatter still prints the original severity. When `emitErrorAsWarning` is on too, an error that was not flipped still counts as an error for the output channel.
    *
-   * 把发现的警告当错误输出。默认关闭。
+   * 把发现的警告当错误输出。默认关闭。这个选项只翻转输出通道，格式化器仍然打印原始级别。同时开了 `emitErrorAsWarning` 时，没有被翻转的错误在输出通道里仍算错误。
    *
    * @default false
    */
@@ -117,6 +118,8 @@ export interface StylelintPluginOptions
    *
    * Relative patterns resolve against the Vite `root`, which defaults to `process.cwd()`. The value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
    *
+   * Patterns match the complete path. To exclude a directory, write `dist/**`; a bare directory name such as `dist` matches only that path. The default excludes every `node_modules` directory, including nested ones.
+   *
    * A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes each pattern to Stylelint as a negated glob (`!pattern`). So the value must also be a glob that Stylelint understands. In every mode, a file that this value matches is neither reported nor fixed.
    *
    * 不要校验的文件。大多数项目不用改它。只有 `include` 和 `exclude` 范围重合时才需要调整。
@@ -124,6 +127,8 @@ export interface StylelintPluginOptions
    * 插件总是忽略虚拟模块。这里不用配置。
    *
    * 相对模式按 Vite 的 `root` 解析，`root` 默认是 `process.cwd()`。选项值要符合 [Picomatch 4](https://github.com/micromatch/picomatch) 的写法。
+   *
+   * 模式匹配完整路径。要排除某个目录，写 `dist/**`；只写目录名 `dist` 只会匹配这个路径本身。默认值会排除所有 `node_modules` 目录，包括嵌套的目录。
    *
    * 全项目扫描时（开了 `lintOnStart`，或者关了 `lintDirtyOnly`），插件把每个模式加上 `!` 前缀传给 Stylelint。所以它还得是 Stylelint 认得的 glob。无论哪种模式，被这个选项值匹配到的文件既不会上报，也不会被修复。
    */
@@ -153,6 +158,8 @@ export interface StylelintPluginOptions
    *
    * Do not start a pattern with `!`. The filter does not support a negated pattern. Put the file in `exclude` instead.
    *
+   * Empty strings are ignored. If no pattern remains, the plugin lints nothing, even with `lintOnStart` on or `lintDirtyOnly` off.
+   *
    * 要校验的文件。大多数项目不用改它。只有 `include` 和 `exclude` 范围重合时才需要调整。
    *
    * 相对模式按 Vite 的 `root` 解析，`root` 默认是 `process.cwd()`。全项目扫描时，Stylelint 从它的 `cwd` 选项解析模式，插件把 `cwd` 默认设成 Vite 的 `root`。
@@ -164,6 +171,8 @@ export interface StylelintPluginOptions
    * 模块 id 的路径匹配时，过滤器也接受路径后面带查询串的 id。所以能选中 `src/a.css` 的模式也会选中 `src/a.css?inline`，能选中 `src/App.vue` 的模式也会选中 `src/App.vue?type=style`。
    *
    * 不要在模式开头写 `!`。过滤器不支持否定模式。要排除文件，请写进 `exclude`。
+   *
+   * 空字符串会被忽略。如果最后没有任何模式，插件不会校验任何文件，即使开了 `lintOnStart` 或关了 `lintDirtyOnly`。
    */
   include: FilterPattern;
   /**
@@ -171,9 +180,13 @@ export interface StylelintPluginOptions
    *
    * When this option is off, the plugin lints the whole project once per build: the files that `include` matches, minus the files that `exclude` matches. In dev, after a matching file changes, the next matching transform scans the project again.
    *
+   * Concurrent transforms are batched into one Stylelint call. With `lintOnStart` on, the full-scan results are reused until a file changes.
+   *
    * 在 `buildStart` 之外，只校验本次请求涉及的文件。被 `exclude` 匹配到的文件跳过。
    *
    * 关掉这个选项时，插件每次构建只扫描一次全项目：`include` 匹配到的文件，减去 `exclude` 匹配到的文件。开发模式下，匹配的文件变化后，下一次匹配的 transform 会重新扫描。
+   *
+   * 并发的 transform 会合并成一次 Stylelint 调用。开了 `lintOnStart` 时，全量扫描结果会一直复用，直到文件变化。
    *
    * @default true
    */
@@ -187,6 +200,8 @@ export interface StylelintPluginOptions
    *
    * The build waits for the worker to finish its lint jobs before it stops the worker. The wait is limited to 120 s in build and 10 s under `serve`. After that, the plugin stops the worker and warns that results can be missing.
    *
+   * Concurrent transform ids are batched in a short window and linted in one Stylelint call. In watch mode the worker stays alive across rebuilds, resets its scan caches at each `buildStart`, and stops when the watcher closes. A normal build stops the worker when the build ends.
+   *
    * [vite-plugin-checker](https://github.com/fi3ework/vite-plugin-checker) solves the same problem. Pick whichever fits your setup.
    *
    * 在 [worker](https://nodejs.org/api/worker_threads.html) 里校验。
@@ -197,6 +212,8 @@ export interface StylelintPluginOptions
    *
    * 构建收尾时会等 worker 跑完手头的校验任务再停掉它，最多等 120 秒，`serve` 下最多等 10 秒。超过这个时间，插件会停掉 worker，并警告可能有结果缺失。
    *
+   * 短时间窗口内并发的 transform id 会合并成一次 Stylelint 调用。watch 模式下 worker 在多次重建之间保持存活，每次 `buildStart` 重置扫描缓存，watcher 关闭时停掉。普通构建在构建结束时停掉 worker。
+   *
    * [vite-plugin-checker](https://github.com/fi3ework/vite-plugin-checker) 解决的是同一个问题。挑一个顺手的就行。
    *
    * @default false
@@ -205,11 +222,15 @@ export interface StylelintPluginOptions
   /**
    * Lint the files matched by `include` once, in the `buildStart` hook.
    *
+   * The scan results are reused by later transforms until a file changes, so each problem is reported once. With `fix: true`, the cache holds the post-fix results. Each watch rebuild resets the scan and runs `lintOnStart` again.
+   *
    * Under `serve`, a lint error is logged and the server still starts. Under `build`, a lint error fails the build.
    *
    * Without a cache, and without `lintInWorker`, this makes Vite's first start noticeably slower.
    *
    * 在 `buildStart` 钩子里，把 `include` 匹配到的文件校验一次。
+   *
+   * 扫描结果会被后续 transform 复用，直到文件变化，所以每个问题只上报一次。开了 `fix: true` 时，缓存里是修复后的结果。每次 watch 重建都会重置扫描，并重新执行 `lintOnStart`。
    *
    * `serve` 下，校验报错会记录到日志，开发服务器仍然启动。`build` 下，校验报错会让构建失败。
    *
@@ -237,6 +258,31 @@ export interface StylelintPluginOptions
   test: boolean;
 }
 export type StylelintPluginUserOptions = Partial<StylelintPluginOptions>;
+
+/**
+ * Options owned by the plugin after defaults are applied. `cache`, `cwd`,
+ * `fix` and the rest of Stylelint's linter options stay out, so no plugin key
+ * can leak into `stylelint.lint()`. `formatter` stays: the plugin formats the
+ * filtered results itself and gives Stylelint a no-op formatter.
+ */
+export type PluginOptions = Omit<
+  StylelintPluginOptions,
+  Exclude<keyof Stylelint.LinterOptions, "formatter">
+>;
+
+/**
+ * Normalized options: plugin behavior and Stylelint linter options are kept
+ * apart so no plugin key can leak into the Stylelint call.
+ */
+export interface ResolvedOptions {
+  plugin: PluginOptions;
+  stylelint: StylelintLinterOptions;
+}
+
+export type SeverityOptions = Pick<
+  PluginOptions,
+  "emitError" | "emitErrorAsWarning" | "emitWarning" | "emitWarningAsError"
+>;
 
 /**
  * Custom overlay styling and behavior options.
@@ -323,7 +369,7 @@ export type WorkerRequest =
   | { type: "reset" };
 
 export type WorkerResponse =
-  | { type: "error"; message: string }
+  | { type: "error"; error: SerializedError }
   | { type: "flushed" }
   | { type: "overlay-payload"; payload: OverlayPayload | undefined };
 

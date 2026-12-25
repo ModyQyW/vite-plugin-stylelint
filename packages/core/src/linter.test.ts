@@ -8,8 +8,8 @@ import {
 } from "./linter";
 import type {
   OverlayPayload,
+  SeverityOptions,
   StylelintLinterResult,
-  StylelintPluginOptions,
 } from "./types";
 
 describe("shouldIgnoreModule", () => {
@@ -57,10 +57,7 @@ describe("shouldIgnoreModule", () => {
   });
 });
 
-const baseOptions: Pick<
-  StylelintPluginOptions,
-  "emitError" | "emitWarning" | "emitErrorAsWarning" | "emitWarningAsError"
-> = {
+const baseOptions: SeverityOptions = {
   emitError: true,
   emitWarning: true,
   emitErrorAsWarning: false,
@@ -113,7 +110,7 @@ describe("filterResults", () => {
     ]);
     const { results } = filterResults(linterResult, {
       ...baseOptions,
-    } as StylelintPluginOptions);
+    } as SeverityOptions);
     expect(results).toHaveLength(0);
   });
 
@@ -124,7 +121,7 @@ describe("filterResults", () => {
     const { results } = filterResults(linterResult, {
       ...baseOptions,
       emitError: false,
-    } as StylelintPluginOptions);
+    } as SeverityOptions);
     // removing the only warning leaves warnings empty, so the result is dropped
     expect(results).toHaveLength(0);
   });
@@ -136,7 +133,7 @@ describe("filterResults", () => {
     const { results } = filterResults(linterResult, {
       ...baseOptions,
       emitWarning: false,
-    } as StylelintPluginOptions);
+    } as SeverityOptions);
     expect(results).toHaveLength(0);
   });
 
@@ -147,7 +144,7 @@ describe("filterResults", () => {
     );
     const { textType } = filterResults(
       linterResult,
-      baseOptions as StylelintPluginOptions,
+      baseOptions as SeverityOptions,
     );
     expect(textType).toBe("error");
   });
@@ -160,7 +157,7 @@ describe("filterResults", () => {
     const { textType } = filterResults(linterResult, {
       ...baseOptions,
       emitErrorAsWarning: true,
-    } as StylelintPluginOptions);
+    } as SeverityOptions);
     expect(textType).toBe("warning");
   });
 
@@ -170,7 +167,7 @@ describe("filterResults", () => {
     ]);
     const { textType } = filterResults(
       linterResult,
-      baseOptions as StylelintPluginOptions,
+      baseOptions as SeverityOptions,
     );
     expect(textType).toBe("warning");
   });
@@ -182,8 +179,32 @@ describe("filterResults", () => {
     const { textType } = filterResults(linterResult, {
       ...baseOptions,
       emitWarningAsError: true,
-    } as StylelintPluginOptions);
+    } as SeverityOptions);
     expect(textType).toBe("error");
+  });
+
+  it("uses promoted warnings when both severity flips are on", () => {
+    const linterResult = makeLinterResult([
+      makeResult({ warnings: [errorWarning, warningWarning] }),
+    ]);
+    const { textType } = filterResults(linterResult, {
+      ...baseOptions,
+      emitErrorAsWarning: true,
+      emitWarningAsError: true,
+    });
+    expect(textType).toBe("error");
+  });
+
+  it("keeps flipped errors as warnings when both flips are on", () => {
+    const linterResult = makeLinterResult([
+      makeResult({ warnings: [errorWarning] }),
+    ]);
+    const { textType } = filterResults(linterResult, {
+      ...baseOptions,
+      emitErrorAsWarning: true,
+      emitWarningAsError: true,
+    });
+    expect(textType).toBe("warning");
   });
 
   it("does not mutate the linter result", () => {
@@ -193,7 +214,7 @@ describe("filterResults", () => {
     filterResults(linterResult, {
       ...baseOptions,
       emitError: false,
-    } as StylelintPluginOptions);
+    } as SeverityOptions);
     expect(linterResult.errored).toBe(true);
     expect(linterResult.results).toBe(results);
     expect(linterResult.results[0].warnings).toBe(warnings);
@@ -210,7 +231,7 @@ describe("filterResults", () => {
       { text: "old" };
     const parseResult = filterResults(
       makeLinterResult([makeResult({ parseErrors: [parseError] })]),
-      baseOptions as StylelintPluginOptions,
+      baseOptions as SeverityOptions,
     );
     expect(parseResult.results).toHaveLength(1);
     expect(parseResult.textType).toBe("error");
@@ -218,7 +239,7 @@ describe("filterResults", () => {
 
     const deprecationResult = filterResults(
       makeLinterResult([makeResult({ deprecations: [deprecation] })]),
-      baseOptions as StylelintPluginOptions,
+      baseOptions as SeverityOptions,
     );
     expect(deprecationResult.results).toHaveLength(1);
     expect(deprecationResult.textType).toBe("warning");
@@ -237,7 +258,7 @@ describe("filterResults", () => {
     const { results, textType, errored } = filterResults(linterResult, {
       ...baseOptions,
       emitError: false,
-    } as StylelintPluginOptions);
+    } as SeverityOptions);
     expect(results).toHaveLength(1);
     expect(results[0].invalidOptionWarnings).toEqual([
       { text: "Unexpected option value" },
@@ -257,7 +278,7 @@ describe("buildOverlayPayload", () => {
     ];
     const payload = buildOverlayPayload(
       results,
-      baseOptions as StylelintPluginOptions,
+      baseOptions as SeverityOptions,
     );
     expect(
       payload.results[0].messages.map((message) => message.severity),
@@ -271,7 +292,7 @@ describe("buildOverlayPayload", () => {
     const payload = buildOverlayPayload(results, {
       ...baseOptions,
       emitErrorAsWarning: true,
-    } as StylelintPluginOptions);
+    } as SeverityOptions);
     expect(payload.results[0].messages[0].severity).toBe("warning");
   });
 
@@ -282,7 +303,7 @@ describe("buildOverlayPayload", () => {
     const payload = buildOverlayPayload(results, {
       ...baseOptions,
       emitWarningAsError: true,
-    } as StylelintPluginOptions);
+    } as SeverityOptions);
     expect(payload.results[0].messages[0].severity).toBe("error");
   });
 
@@ -299,7 +320,7 @@ describe("buildOverlayPayload", () => {
     ];
     const payload = buildOverlayPayload(
       results,
-      baseOptions as StylelintPluginOptions,
+      baseOptions as SeverityOptions,
     );
     const [msg] = payload.results[0].messages;
     expect(msg).toMatchObject({
@@ -483,12 +504,21 @@ describe("OverlayManager", () => {
       ],
     });
     expect(
-      mgr.remove("/src/sub")?.results.map((result) => result.filePath),
+      mgr.remove("/src/sub").payload?.results.map((result) => result.filePath),
     ).toEqual(["/src/a.css", "/other/c.css"]);
     expect(
-      mgr.remove("/src/a.css")?.results.map((result) => result.filePath),
+      mgr
+        .remove("/src/a.css")
+        .payload?.results.map((result) => result.filePath),
     ).toEqual(["/other/c.css"]);
-    expect(mgr.remove("/other")).toBeUndefined();
+    expect(mgr.remove("/other")).toEqual({
+      changed: true,
+      payload: undefined,
+    });
+    expect(mgr.remove("/missing")).toEqual({
+      changed: false,
+      payload: undefined,
+    });
   });
 
   it("stores a normalized file path", () => {

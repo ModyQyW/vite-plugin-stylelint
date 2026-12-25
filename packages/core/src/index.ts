@@ -13,6 +13,7 @@ import {
 } from "./constants";
 import type { EmitFn, Linter, LinterContext } from "./linter";
 import { createLinter } from "./linter";
+import { deserializeError } from "./serialized-error";
 import type {
   OverlayPayload,
   StylelintPluginUserOptions,
@@ -107,7 +108,8 @@ const flushWorker = (target: Worker, timeoutMs: number) =>
 export default function StylelintPlugin(
   userOptions: StylelintPluginUserOptions = {},
 ): Vite.Plugin {
-  const options = getOptions(userOptions);
+  const resolvedOptions = getOptions(userOptions);
+  const options = resolvedOptions.plugin;
   const customOverlayEnabled = options.customOverlay !== false;
   let overlayActive = customOverlayEnabled;
 
@@ -115,6 +117,8 @@ export default function StylelintPlugin(
   let workerOptionsValidated = false;
   const terminatingWorkers = new WeakSet<Worker>();
   let linter: Linter | undefined;
+  // Build watch keeps one linter and worker alive between rebuilds.
+  let isWatchMode = false;
   // Vite logger captured in configResolved; reused by the worker path's emit.
   let logger: Vite.Logger | undefined;
   // Dev server captured in configureServer; used by the worker path to push
@@ -214,6 +218,20 @@ export default function StylelintPlugin(
       console.log(formattedText);
     };
 
+  // Vite's logger prints only the message string, so append the cause chain
+  // here or a wrapped Stylelint start failure hides the useful part.
+  const formatErrorMessage = (error: Error): string => {
+    const parts = [error.message];
+    const seen = new Set<unknown>([error]);
+    let cause: unknown = error.cause;
+    while (cause !== undefined && parts.length < 5 && !seen.has(cause)) {
+      seen.add(cause);
+      parts.push(cause instanceof Error ? cause.message : String(cause));
+      cause = cause instanceof Error ? cause.cause : undefined;
+    }
+    return parts.join(": ");
+  };
+
   // Stylelint start failures must reach the terminal even when no lint runs yet.
   const reportedErrors = new WeakSet<object>();
   const reportError = (error: unknown) => {
@@ -225,12 +243,11 @@ export default function StylelintPlugin(
     }
     const normalized =
       error instanceof Error ? error : new Error(String(error));
+    const message = `[${PLUGIN_NAME}] ${formatErrorMessage(normalized)}`;
     if (logger) {
-      logger.error(`[${PLUGIN_NAME}] ${normalized.message}`, {
-        error: normalized,
-      });
+      logger.error(message, { error: normalized });
     } else {
-      console.error(`[${PLUGIN_NAME}] ${normalized.message}`, normalized);
+      console.error(message, normalized);
     }
   };
 
@@ -248,13 +265,26 @@ export default function StylelintPlugin(
     };
   };
 
+  const stopWorker = async () => {
+    const currentWorker = worker;
+    if (!currentWorker) {
+      return;
+    }
+    worker = undefined;
+    terminatingWorkers.add(currentWorker);
+    await currentWorker.terminate();
+  };
+
   // Lazily create the worker so a crashed worker is replaced on the next lint.
   const ensureWorker = () => {
     if (worker) {
       return worker;
     }
     if (!workerOptionsValidated) {
-      const blocked = Object.entries(options)
+      const blocked = Object.entries({
+        ...resolvedOptions.plugin,
+        ...resolvedOptions.stylelint,
+      })
         .filter(([, value]) => {
           try {
             structuredClone(value);
@@ -274,7 +304,7 @@ export default function StylelintPlugin(
     }
     debug("Initialize worker");
     const createdWorker = new Worker(resolve(__dirname, `worker${ext}`), {
-      workerData: { options, root: resolvedRoot },
+      workerData: { options: resolvedOptions, root: resolvedRoot },
       // Worker stdout is a pipe, not a TTY, so picocolors/chalk disable color
       // at module load. Forward the main thread's color support so worker
       // output matches the main-thread path. Only force color when the main
@@ -285,7 +315,7 @@ export default function StylelintPlugin(
     let failed = false;
     createdWorker.on("message", (message: WorkerResponse) => {
       if (message.type === "error") {
-        reportError(new Error(message.message));
+        reportError(deserializeError(message.error));
         return;
       }
       // Route overlay payloads through pushOverlay so worker payloads get
@@ -333,6 +363,7 @@ export default function StylelintPlugin(
       // Resolve the logger and command early so hooks can use them. Vite 8's
       // Environment type has no `command` field; capture it from the config.
       ({ logger, command } = config);
+      isWatchMode = Boolean(config.build?.watch);
       // include/exclude and the Stylelint `cwd` resolve against the Vite root.
       resolvedRoot = config.root;
       setTransformIdFilter(config.root);
@@ -354,22 +385,16 @@ export default function StylelintPlugin(
       server.watcher.on("all", (event, file) => {
         const removed = event === "unlink" || event === "unlinkDir";
         if (options.lintInWorker) {
-          if (removed) {
-            worker?.postMessage({
-              type: "remove",
-              id: file,
-            } satisfies WorkerRequest);
-          } else if (!options.lintDirtyOnly) {
-            worker?.postMessage({
-              type: "invalidate",
-              id: file,
-            } satisfies WorkerRequest);
-          }
+          worker?.postMessage(
+            removed
+              ? ({ type: "remove", id: file } satisfies WorkerRequest)
+              : ({ type: "invalidate", id: file } satisfies WorkerRequest),
+          );
           return;
         }
         if (removed) {
           linter?.remove(file);
-        } else if (!options.lintDirtyOnly) {
+        } else {
           linter?.invalidate(file);
         }
       });
@@ -394,25 +419,30 @@ export default function StylelintPlugin(
       debug("==== buildStart hook ====");
       // initialize worker
       if (options.lintInWorker) {
-        ensureWorker();
+        const currentWorker = ensureWorker();
+        currentWorker.postMessage({ type: "reset" } satisfies WorkerRequest);
         return;
       }
       // initialize linter
-      debug("Initial Stylelint");
-      // serve + customOverlay: use the console emit adapter so the native
-      // overlay is replaced. Build mode keeps native context.error (no adapter).
-      const useCustomOverlayInServe = overlayActive && command === "serve";
-      linter = createLinter(
-        options,
-        {
-          emit: useCustomOverlayInServe ? makeEmit() : undefined,
-          onOverlayPayload: useCustomOverlayInServe
-            ? routeOverlayPayload
-            : undefined,
-          onError: reportError,
-        },
-        resolvedRoot,
-      );
+      if (linter) {
+        linter.reset();
+      } else {
+        debug("Initial Stylelint");
+        // serve + customOverlay: use the console emit adapter so the native
+        // overlay is replaced. Build mode keeps native context.error (no adapter).
+        const useCustomOverlayInServe = overlayActive && command === "serve";
+        linter = createLinter(
+          resolvedOptions,
+          {
+            emit: useCustomOverlayInServe ? makeEmit() : undefined,
+            onOverlayPayload: useCustomOverlayInServe
+              ? routeOverlayPayload
+              : undefined,
+            onError: reportError,
+          },
+          resolvedRoot,
+        );
+      }
       // lint on start if needed
       if (options.lintOnStart) {
         debug("Lint on start");
@@ -489,44 +519,61 @@ export default function StylelintPlugin(
         return await linter.lint(ids, this); // use transform hook context
       },
     },
-    closeBundle() {
+    async closeBundle() {
       // Stop the degrade timer when the server closes.
       if (degradeTimer) {
         clearTimeout(degradeTimer);
         degradeTimer = undefined;
       }
+      if (!isWatchMode) {
+        await stopWorker();
+      }
     },
     async buildEnd() {
       debug("==== buildEnd hook ====");
       const currentWorker = worker;
-      if (currentWorker) {
-        const timeoutMs =
-          command === "serve"
-            ? DEV_WORKER_FLUSH_TIMEOUT_MS
-            : WORKER_FLUSH_TIMEOUT_MS;
-        try {
-          if (
-            currentWorker.threadId !== -1 &&
-            !(await flushWorker(currentWorker, timeoutMs))
-          ) {
-            logger?.warn(
-              `[${PLUGIN_NAME}] the lint worker did not finish within ${timeoutMs / 1000} s. ` +
-                "The plugin stopped it. Some lint results can be missing.",
-            );
-          }
-        } finally {
-          // Clear the reference so the next watch build starts a fresh worker.
-          if (worker === currentWorker) {
-            worker = undefined;
-          }
-          terminatingWorkers.add(currentWorker);
-          await currentWorker.terminate();
-        }
+      if (!currentWorker) {
+        return;
       }
+      if (currentWorker.threadId === -1) {
+        if (worker === currentWorker) {
+          worker = undefined;
+        }
+        return;
+      }
+      const timeoutMs =
+        command === "serve"
+          ? DEV_WORKER_FLUSH_TIMEOUT_MS
+          : WORKER_FLUSH_TIMEOUT_MS;
+      const flushed = await flushWorker(currentWorker, timeoutMs);
+      if (!flushed) {
+        logger?.warn(
+          `[${PLUGIN_NAME}] the lint worker did not finish within ${timeoutMs / 1000} s. ` +
+            "The plugin stopped it. Some lint results can be missing.",
+        );
+      }
+      // Watch mode keeps the worker alive for the next rebuild. A worker that
+      // timed out is stopped so the next rebuild can start a fresh one.
+      if (flushed && isWatchMode) {
+        return;
+      }
+      if (worker === currentWorker) {
+        worker = undefined;
+      }
+      terminatingWorkers.add(currentWorker);
+      await currentWorker.terminate();
     },
   };
 
-  return plugin;
+  return Object.assign(plugin, {
+    async closeWatcher() {
+      if (degradeTimer) {
+        clearTimeout(degradeTimer);
+        degradeTimer = undefined;
+      }
+      await stopWorker();
+    },
+  });
 }
 
 export type {

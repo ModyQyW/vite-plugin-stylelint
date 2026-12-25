@@ -19,30 +19,6 @@ export const WS_OVERLAY_EVENT = "vite:stylelint:overlay";
 // Virtual module ID for the custom overlay runtime.
 export const RUNTIME_CLIENT_RUNTIME_PATH = "/@vite-plugin-stylelint-runtime";
 
-// Plugin-specific option keys. `StylelintPluginOptions` inherits the Stylelint
-// options (except `formatter`, widened to accept a path), so both share one
-// namespace. getOptions destructures these to apply defaults;
-// getStylelintLinterOptions excludes them so they aren't forwarded to
-// stylelint.lint(). `cache`, `cacheLocation`, `fix`, etc. are intentionally
-// absent — they are real stylelint options the plugin forwards by design.
-export const PLUGIN_OPTION_KEYS = [
-  "test",
-  "dev",
-  "build",
-  "include",
-  "exclude",
-  "stylelintPath",
-  "formatter",
-  "lintInWorker",
-  "lintOnStart",
-  "lintDirtyOnly",
-  "emitError",
-  "emitErrorAsWarning",
-  "emitWarning",
-  "emitWarningAsError",
-  "customOverlay",
-] as const;
-
 export const COLOR_MAPPING: Record<
   TextType,
   keyof Omit<Colors, "isColorSupported">

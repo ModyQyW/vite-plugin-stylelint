@@ -3,9 +3,15 @@ import picomatch from "picomatch";
 import { normalizePath } from "vite";
 import type {
   FilterPattern,
-  StylelintPluginOptions,
+  ResolvedOptions,
   StylelintPluginUserOptions,
 } from "./types";
+
+const DEFAULT_INCLUDE = ["src/**/*.{css,scss,sass,less,styl,vue,svelte}"];
+const DEFAULT_EXCLUDE = ["**/node_modules/**"];
+
+export const normalizePatterns = (patterns: FilterPattern): string[] =>
+  [patterns].flat().filter((pattern) => pattern.length > 0);
 
 export const getOptions = ({
   test,
@@ -25,24 +31,28 @@ export const getOptions = ({
   emitWarningAsError,
   customOverlay,
   ...stylelintOptions
-}: StylelintPluginUserOptions): StylelintPluginOptions => ({
-  test: test ?? false,
-  dev: dev ?? true,
-  build: build ?? false,
-  cache: cache ?? true,
-  include: include ?? ["src/**/*.{css,scss,sass,less,styl,vue,svelte}"],
-  exclude: exclude ?? ["node_modules", "virtual:"],
-  stylelintPath: stylelintPath ?? "stylelint",
-  formatter: formatter ?? "string",
-  lintInWorker: lintInWorker ?? false,
-  lintOnStart: lintOnStart ?? false,
-  lintDirtyOnly: lintDirtyOnly ?? true,
-  emitError: emitError ?? true,
-  emitErrorAsWarning: emitErrorAsWarning ?? false,
-  emitWarning: emitWarning ?? true,
-  emitWarningAsError: emitWarningAsError ?? false,
-  customOverlay: customOverlay ?? false,
-  ...stylelintOptions,
+}: StylelintPluginUserOptions = {}): ResolvedOptions => ({
+  plugin: {
+    test: test ?? false,
+    dev: dev ?? true,
+    build: build ?? false,
+    include: normalizePatterns(include ?? DEFAULT_INCLUDE),
+    exclude: normalizePatterns(exclude ?? DEFAULT_EXCLUDE),
+    stylelintPath: stylelintPath ?? "stylelint",
+    formatter: formatter ?? "string",
+    lintInWorker: lintInWorker ?? false,
+    lintOnStart: lintOnStart ?? false,
+    lintDirtyOnly: lintDirtyOnly ?? true,
+    emitError: emitError ?? true,
+    emitErrorAsWarning: emitErrorAsWarning ?? false,
+    emitWarning: emitWarning ?? true,
+    emitWarningAsError: emitWarningAsError ?? false,
+    customOverlay: customOverlay ?? false,
+  },
+  stylelint: {
+    cache: cache ?? true,
+    ...stylelintOptions,
+  },
 });
 
 // The characters that Vite's `createFilter` escapes in the root before it joins
@@ -51,6 +61,10 @@ const GLOB_SYNTAX = /[-^$*+?.()|[\]{}]/gu;
 
 // The end anchor of a compiled pattern. It is not escaped.
 const END_ANCHOR = /(?<!\\)\$$/u;
+
+// Matches no id. An empty include pattern list must select nothing, while Vite's
+// hook filter reads an empty include list as "no restriction".
+const NEVER_MATCH = /(?!)/u;
 
 /**
  * Build the same regular expressions that Vite's `createFilter` builds for
@@ -64,14 +78,20 @@ const END_ANCHOR = /(?<!\\)\$$/u;
  * `App.vue?type=style`). Each expression accepts an optional query, so it
  * selects the file with or without a query.
  *
+ * Empty patterns are dropped; an empty pattern list selects nothing.
+ *
  * Keep this function in step with `getMatcherString` in Vite's `createFilter`.
  */
 export const toRootFilterRegExps = (
   patterns: FilterPattern,
   root: string,
 ): RegExp[] => {
+  const normalized = normalizePatterns(patterns);
+  if (normalized.length === 0) {
+    return [NEVER_MATCH];
+  }
   const base = normalizePath(resolve(root)).replace(GLOB_SYNTAX, "\\$&");
-  return [patterns].flat().map((pattern) => {
+  return normalized.map((pattern) => {
     const { source, flags } = picomatch.makeRe(
       isAbsolute(pattern) || pattern.startsWith("**")
         ? normalizePath(pattern)

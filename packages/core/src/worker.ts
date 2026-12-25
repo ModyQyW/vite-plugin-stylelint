@@ -4,15 +4,13 @@ import { createBatchScheduler } from "./batch-scheduler";
 import { LINT_BATCH_WINDOW_MS, PLUGIN_NAME } from "./constants";
 import type { OverlayPayloadSink } from "./linter";
 import { createLinter } from "./linter";
-import type {
-  StylelintPluginOptions,
-  WorkerRequest,
-  WorkerResponse,
-} from "./types";
+import { serializeError } from "./serialized-error";
+import type { ResolvedOptions, WorkerRequest, WorkerResponse } from "./types";
 
 const debug = createDebug(`${PLUGIN_NAME}:worker`);
 
-const options = workerData.options as StylelintPluginOptions;
+const options = workerData.options as ResolvedOptions;
+const { plugin } = options;
 const root = workerData.root as string | undefined;
 
 // Errors reach the main thread, which owns the logger. A failed Stylelint start
@@ -23,15 +21,17 @@ const postError = (error: unknown) => {
     return;
   }
   lastError = error;
-  const message = error instanceof Error ? error.message : String(error);
-  parentPort?.postMessage({ type: "error", message } satisfies WorkerResponse);
+  parentPort?.postMessage({
+    type: "error",
+    error: serializeError(error),
+  } satisfies WorkerResponse);
 };
 
 // When the custom overlay is enabled, forward the structured payload to the
 // main thread via parentPort; the main thread then pushes it over WebSocket to
 // the browser. The terminal channel keeps using the legacy stdout path (no
 // `emit` adapter → falls back to `log()`/`console.log`).
-const onOverlayPayload: OverlayPayloadSink | undefined = options.customOverlay
+const onOverlayPayload: OverlayPayloadSink | undefined = plugin.customOverlay
   ? (payload) =>
       parentPort?.postMessage({
         type: "overlay-payload",
@@ -61,47 +61,44 @@ const lintBatchScheduler = createBatchScheduler(LINT_BATCH_WINDOW_MS, () => {
   const ids = [...pendingLintIds];
   pendingLintIds.clear();
   debug(`lint ${ids.join(", ")}`);
-  enqueue(() => linter.lint(ids));
+  enqueue(() => linter.lintMany(ids));
 });
 
 debug("==== worker start ====");
-if (options.lintOnStart) {
-  debug("Lint on start");
-  enqueue(() => linter.lintAll());
-}
-
-const messageHandlers: {
-  [K in WorkerRequest["type"]]: (message: Extract<WorkerRequest, { type: K }>) => void;
-} = {
-  lint: (message) => {
-    pendingLintIds.add(message.id);
-    lintBatchScheduler.schedule();
-  },
-  flush: () => {
-    lintBatchScheduler.flush();
-    queue.then(() =>
-      parentPort?.postMessage({ type: "flushed" } satisfies WorkerResponse),
-    );
-  },
-  invalidate: (message) => {
-    lintBatchScheduler.flush();
-    enqueue(() => linter.invalidate(message.id));
-  },
-  remove: (message) => {
-    lintBatchScheduler.flush();
-    enqueue(() => linter.remove(message.id));
-  },
-  reset: () => {
-    lintBatchScheduler.flush();
-    enqueue(() => linter.reset());
-  },
-};
 
 parentPort?.on("message", (message: WorkerRequest) => {
-  const handler = messageHandlers[message.type];
-  if (!handler) {
-    message satisfies never;
+  if (message.type === "lint") {
+    pendingLintIds.add(message.id);
+    lintBatchScheduler.schedule();
     return;
   }
-  handler(message as any);
+  // Keep message order: finish the pending lint batch before invalidating,
+  // resetting, flushing, or removing anything.
+  lintBatchScheduler.flush();
+  switch (message.type) {
+    case "flush":
+      queue.then(() =>
+        parentPort?.postMessage({ type: "flushed" } satisfies WorkerResponse),
+      );
+      break;
+    case "reset":
+      enqueue(async () => {
+        linter.reset();
+        if (plugin.lintOnStart) {
+          debug("Lint on start");
+          await linter.lintAll();
+        }
+      });
+      break;
+    case "invalidate":
+      enqueue(() => linter.invalidate(message.id));
+      break;
+    case "remove":
+      enqueue(() => linter.remove(message.id));
+      break;
+    default: {
+      message satisfies never;
+      break;
+    }
+  }
 });

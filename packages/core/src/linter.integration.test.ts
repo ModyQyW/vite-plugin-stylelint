@@ -1,9 +1,12 @@
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { normalizePath } from "vite";
 import { afterEach, describe, expect, it } from "vitest";
 import { createLinter } from "./linter";
+import { makeCountingStylelintSource } from "./test-fixtures";
+import type { OverlayPayload } from "./types";
 import { getOptions } from "./utils";
 
 // Runs against the real Stylelint installed in this workspace, so a breaking
@@ -306,5 +309,209 @@ describe("createLinter with the installed Stylelint", () => {
     await linter.lintAll();
 
     expect(emitted).toEqual(["formatted:1"]);
+  });
+
+  it("batches concurrent lint calls into one lintFiles call", async () => {
+    const files: Record<string, string> = {
+      "custom-stylelint.mjs": makeCountingStylelintSource({
+        lintLog: "calls.log",
+      }),
+    };
+    for (let index = 0; index < 10; index += 1) {
+      files[`src/file-${index}.css`] = "a {}\n";
+    }
+    const dir = await makeProject(files);
+    const linter = createLinter(
+      getOptions({
+        stylelintPath: "./custom-stylelint.mjs",
+        include: ["src/**/*.css"],
+        cache: false,
+      }),
+      {},
+      dir,
+    );
+    const ids = Array.from({ length: 10 }, (_, index) =>
+      normalizePath(join(dir, `src/file-${index}.css`)),
+    );
+
+    await Promise.all(ids.map((id) => linter.lint(id)));
+
+    const calls = (await readFile(join(dir, "calls.log"), "utf8"))
+      .trim()
+      .split("\n");
+    expect(calls).toEqual(["10"]);
+  });
+
+  it("dedupes lintMany ids into one lintFiles call", async () => {
+    const files: Record<string, string> = {
+      "custom-stylelint.mjs": makeCountingStylelintSource({
+        lintLog: "calls.log",
+      }),
+    };
+    for (let index = 0; index < 10; index += 1) {
+      files[`src/file-${index}.css`] = "a {}\n";
+    }
+    const dir = await makeProject(files);
+    const linter = createLinter(
+      getOptions({
+        stylelintPath: "./custom-stylelint.mjs",
+        include: ["src/**/*.css"],
+        cache: false,
+      }),
+      {},
+      dir,
+    );
+    const ids = Array.from({ length: 10 }, (_, index) =>
+      normalizePath(join(dir, `src/file-${index}.css`)),
+    );
+
+    await linter.lintMany([...ids, ...ids]);
+
+    const calls = (await readFile(join(dir, "calls.log"), "utf8"))
+      .trim()
+      .split("\n");
+    expect(calls).toEqual(["10"]);
+  });
+
+  it("pushes one overlay payload for a batch of files", async () => {
+    const dir = await makeProject({
+      "src/a.css": "a { color: #zzz; }\n",
+      "src/b.css": "b { color: #yyy; }\n",
+    });
+    const payloads: (OverlayPayload | undefined)[] = [];
+    const linter = createLinter(
+      getOptions({
+        cache: false,
+        config: { rules: { "color-no-invalid-hex": true } },
+        include: ["src/**/*.css"],
+      }),
+      {
+        emit: () => {
+          // Output is covered by the dedicated emit tests.
+        },
+        onOverlayPayload: (payload) => payloads.push(payload),
+      },
+      dir,
+    );
+
+    await Promise.all([
+      linter.lint(normalizePath(join(dir, "src/a.css"))),
+      linter.lint(normalizePath(join(dir, "src/b.css"))),
+    ]);
+
+    expect(payloads).toHaveLength(1);
+    expect(payloads[0]?.results).toHaveLength(2);
+  });
+
+  it("does not push overlay payloads for untracked removals", async () => {
+    const dir = await makeProject({ "src/a.css": "a { color: #zzz; }\n" });
+    const payloads: (OverlayPayload | undefined)[] = [];
+    const linter = createLinter(
+      getOptions({
+        cache: false,
+        config: { rules: { "color-no-invalid-hex": true } },
+        include: ["src/**/*.css"],
+      }),
+      {
+        emit: () => {
+          // Output is covered by the dedicated emit tests.
+        },
+        onOverlayPayload: (payload) => payloads.push(payload),
+      },
+      dir,
+    );
+    const id = normalizePath(join(dir, "src/a.css"));
+
+    await linter.lint(id);
+    expect(payloads).toHaveLength(1);
+
+    linter.remove(normalizePath(join(dir, "src/missing.css")));
+    expect(payloads).toHaveLength(1);
+
+    linter.remove(id);
+    expect(payloads).toHaveLength(2);
+    expect(payloads[1]).toBeUndefined();
+  });
+
+  it("skips a file already linted until it changes", async () => {
+    const dir = await makeProject({ "src/a.css": "a { color: #zzz; }\n" });
+    const emitted: string[] = [];
+    const linter = createLinter(
+      getOptions({
+        config: { rules: { "color-no-invalid-hex": true } },
+        cache: false,
+      }),
+      { emit: ({ formattedText }) => emitted.push(formattedText) },
+      dir,
+    );
+    const id = normalizePath(join(dir, "src/a.css"));
+
+    await linter.lint(id);
+    await linter.lint(id);
+    expect(emitted).toHaveLength(1);
+
+    await writeFile(id, "a { color: #yyy; }\n");
+    linter.invalidate(id);
+    await linter.lint(id);
+    expect(emitted).toHaveLength(2);
+    expect(emitted[1]).toContain("#yyy");
+  });
+
+  it("caches post-fix results after a fixing full scan", async () => {
+    const dir = await makeProject({
+      "src/a.css": "a {\n  color: #zzz;\n  background: #FFFFFF;\n}\n",
+    });
+    const emitted: string[] = [];
+    const linter = createLinter(
+      getOptions({
+        cache: false,
+        fix: true,
+        lintDirtyOnly: false,
+        config: {
+          rules: {
+            "color-hex-length": "short",
+            "color-no-invalid-hex": true,
+          },
+        },
+      }),
+      { emit: ({ formattedText }) => emitted.push(formattedText) },
+      dir,
+    );
+    const id = normalizePath(join(dir, "src/a.css"));
+
+    await linter.lintAll();
+    expect(await readFile(id, "utf8")).toContain("#FFF;");
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toContain("color-no-invalid-hex");
+
+    await linter.lint(id);
+    expect(emitted).toHaveLength(1);
+  });
+
+  it("skips every kind of work for an empty include", async () => {
+    const dir = await makeProject({
+      "custom-stylelint.mjs": makeCountingStylelintSource({
+        initLog: "init.log",
+        lintLog: "calls.log",
+      }),
+      "src/a.css": "a {}\n",
+    });
+    const linter = createLinter(
+      getOptions({
+        cache: false,
+        include: [],
+        stylelintPath: "./custom-stylelint.mjs",
+      }),
+      {},
+      dir,
+    );
+    const id = normalizePath(join(dir, "src/a.css"));
+
+    await linter.lintAll();
+    await linter.lint(id);
+    await linter.lintMany([id]);
+
+    expect(existsSync(join(dir, "init.log"))).toBe(false);
+    expect(existsSync(join(dir, "calls.log"))).toBe(false);
   });
 });
