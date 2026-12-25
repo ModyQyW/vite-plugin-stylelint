@@ -8,6 +8,8 @@ export const STYLELINT_SEVERITY = {
 
 export const PLUGIN_NAME = "vite:stylelint";
 
+export const LINT_BATCH_WINDOW_MS = 10;
+
 // WebSocket event names for the custom overlay handshake and payload push.
 // Client → server: runtime-loaded ping (sent once on runtime load).
 // Server → client: overlay payload push (after each lint).

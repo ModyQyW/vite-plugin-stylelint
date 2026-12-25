@@ -1,6 +1,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { createDebug } from "obug";
-import { PLUGIN_NAME } from "./constants";
+import { createBatchScheduler } from "./batch-scheduler";
+import { LINT_BATCH_WINDOW_MS, PLUGIN_NAME } from "./constants";
 import type { OverlayPayloadSink } from "./linter";
 import { createLinter } from "./linter";
 import type {
@@ -52,6 +53,17 @@ const enqueue = (task: () => void | Promise<void>) => {
   queue = queue.then(task).catch(postError);
 };
 
+const pendingLintIds = new Set<string>();
+const lintBatchScheduler = createBatchScheduler(LINT_BATCH_WINDOW_MS, () => {
+  if (pendingLintIds.size === 0) {
+    return;
+  }
+  const ids = [...pendingLintIds];
+  pendingLintIds.clear();
+  debug(`lint ${ids.join(", ")}`);
+  enqueue(() => linter.lint(ids));
+});
+
 debug("==== worker start ====");
 if (options.lintOnStart) {
   debug("Lint on start");
@@ -59,21 +71,29 @@ if (options.lintOnStart) {
 }
 
 parentPort?.on("message", (message: WorkerRequest) => {
-  if (message.type === "flush") {
-    queue.then(() =>
-      parentPort?.postMessage({ type: "flushed" } satisfies WorkerResponse),
-    );
+  if (message.type === "lint") {
+    pendingLintIds.add(message.id);
+    lintBatchScheduler.schedule();
     return;
   }
-  const { id } = message;
-  if (message.type === "invalidate") {
-    enqueue(() => linter.invalidate(id));
-    return;
+  // Keep message order: finish the pending lint batch before invalidating,
+  // resetting, flushing, or removing anything.
+  lintBatchScheduler.flush();
+  switch (message.type) {
+    case "flush":
+      queue.then(() =>
+        parentPort?.postMessage({ type: "flushed" } satisfies WorkerResponse),
+      );
+      break;
+    case "invalidate":
+      enqueue(() => linter.invalidate(message.id));
+      break;
+    case "remove":
+      enqueue(() => linter.remove(message.id));
+      break;
+    default: {
+      message satisfies never;
+      break;
+    }
   }
-  if (message.type === "remove") {
-    enqueue(() => linter.remove(id));
-    return;
-  }
-  debug(`lint ${id}`);
-  enqueue(() => linter.lint(id));
 });
