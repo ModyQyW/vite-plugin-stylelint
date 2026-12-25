@@ -48,7 +48,7 @@ npm uninstall @types/stylelint
 
 ### 默认值
 
-6.x 到 7.0 没有改动任何默认值。
+6.x 到 7.0.0 没有改动任何默认值。7.0.1 把默认 `exclude` 改为 `['**/node_modules/**']`，会排除嵌套的 `node_modules` 目录；虚拟模块仍然始终忽略。
 
 ## 升级到 6.0
 

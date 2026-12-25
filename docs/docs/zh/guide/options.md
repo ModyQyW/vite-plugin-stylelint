@@ -74,6 +74,7 @@ Vitest 运行 Vite 时（`process.env.VITEST`）运行 Stylelint。普通 `vite 
 - 变化：v2.2.0，默认包含 `.svelte` 文件。
 - 变化：v3.0.0，只接受字符串，默认值改为 `src` 下的 glob。
 - 变化：v7.0.0，相对模式按 Vite 的 root 解析，过滤器也接受查询串。
+- 变化：v7.0.1，忽略空字符串，列表为空时不校验任何文件。
 
 要校验的文件。大多数项目不用改它。只有 `include` 和 `exclude` 范围重合时才需要调整。
 
@@ -87,19 +88,24 @@ Vitest 运行 Vite 时（`process.env.VITEST`）运行 Stylelint。普通 `vite 
 
 不要在模式开头写 `!`。过滤器不支持否定模式。要排除文件，请写进 `exclude`。
 
+空字符串会被忽略。如果最后没有任何模式，插件不会校验任何文件，即使开了 `lintOnStart` 或关了 `lintDirtyOnly`。
+
 ### `exclude`
 
 - 类型：`string | string[]`
-- 默认值：`['node_modules', 'virtual:']`
+- 默认值：`['**/node_modules/**']`
 - 引入：v1.0.0
 - 变化：v3.0.0，只接受字符串，默认值包含 `virtual:`。
 - 变化：v7.0.0，相对模式按 Vite 的 root 解析。
+- 变化：v7.0.1，默认值改为 `['**/node_modules/**']`，会排除嵌套的 `node_modules` 目录。
 
 不要校验的文件。大多数项目不用改它。只有 `include` 和 `exclude` 范围重合时才需要调整。
 
 插件总是忽略虚拟模块。这里不用配置。
 
 相对模式按 Vite 的 `root` 解析，`root` 默认是 `process.cwd()`。选项值要符合 [Picomatch 4](https://github.com/micromatch/picomatch) 的写法。
+
+模式匹配完整路径。要排除某个目录，写 `dist/**`；只写目录名 `dist` 只会匹配这个路径本身。
 
 全项目扫描时（开了 `lintOnStart`，或者关了 `lintDirtyOnly`），插件把每个模式加上 `!` 前缀传给 Stylelint。所以它还得是 Stylelint 认得的 glob。无论哪种模式，被这个选项值匹配到的文件既不会上报，也不会被修复。
 
@@ -132,6 +138,8 @@ Vitest 运行 Vite 时（`process.env.VITEST`）运行 Stylelint。普通 `vite 
 插件会把选项克隆进 worker。不能克隆的选项，例如格式化器函数或带函数的 `customSyntax` 对象，会直接报错。请改用格式化器名称或路径字符串，或者关掉 `lintInWorker`。
 
 构建收尾时会等 worker 跑完手头的校验任务再停掉它，最多等 120 秒，`serve` 下最多等 10 秒。超过这个时间，插件会停掉 worker，并警告可能有结果缺失。
+
+短时间窗口内并发的 transform id 会合并成一次 Stylelint 调用。watch 模式下 worker 在多次重建之间保持存活，每次 `buildStart` 重置扫描缓存，watcher 关闭时停掉。普通构建在构建结束时停掉 worker。
 
 [vite-plugin-checker](https://github.com/fi3ework/vite-plugin-checker) 解决的是同一个问题。挑一个顺手的就行。
 
@@ -174,6 +182,8 @@ interface CustomOverlayOptions {
 
 在 `buildStart` 钩子里，把 `include` 匹配到的文件校验一次。
 
+扫描结果会被后续 transform 复用，直到文件变化，所以每个问题只上报一次。开了 `fix: true` 时，缓存里是修复后的结果。每次 watch 重建都会重置扫描，并重新执行 `lintOnStart`。
+
 `serve` 下，校验报错会记录到日志，开发服务器仍然启动。`build` 下，校验报错会让构建失败。
 
 没有缓存、又没开 `lintInWorker` 时，Vite 第一次启动会明显变慢。
@@ -187,6 +197,8 @@ interface CustomOverlayOptions {
 在 `buildStart` 之外，只校验本次请求涉及的文件。被 `exclude` 匹配到的文件跳过。
 
 关掉这个选项时，插件每次构建只扫描一次全项目：`include` 匹配到的文件，减去 `exclude` 匹配到的文件。开发模式下，匹配的文件变化后，下一次匹配的 transform 会重新扫描。
+
+并发的 transform 会合并成一次 Stylelint 调用。开了 `lintOnStart` 时，全量扫描结果会一直复用，直到文件变化。
 
 ### `emitError`
 
@@ -202,7 +214,7 @@ interface CustomOverlayOptions {
 - 默认值：`false`
 - 引入：v2.1.0
 
-把发现的错误当警告输出。做原型时可以打开。
+把发现的错误当警告输出。做原型时可以打开。这个选项只翻转输出通道，格式化器仍然打印原始级别。同时开了 `emitWarningAsError` 时，被提升的警告在输出通道里仍算错误。
 
 ### `emitWarning`
 
@@ -218,4 +230,4 @@ interface CustomOverlayOptions {
 - 默认值：`false`
 - 引入：v2.1.0
 
-把发现的警告当错误输出。
+把发现的警告当错误输出。这个选项只翻转输出通道，格式化器仍然打印原始级别。同时开了 `emitErrorAsWarning` 时，没有被翻转的错误在输出通道里仍算错误。

@@ -74,6 +74,7 @@ Whether to run Stylelint under `build`. See [Command Line Interface](https://vit
 - Changed: v2.2.0 — `.svelte` files join the default.
 - Changed: v3.0.0 — accepts strings only. The default became the `src` globs.
 - Changed: v7.0.0 — relative patterns resolve against the Vite root, and the filter accepts a query suffix.
+- Changed: v7.0.1 — empty strings are ignored, and an empty list lints nothing.
 
 The files to lint. Most projects never change it. Change it only when the `include` and `exclude` ranges overlap.
 
@@ -87,19 +88,24 @@ The filter accepts a module id with a query after the path. So `src/**/*.css` al
 
 Do not start a pattern with `!`. The filter does not support a negated pattern. Put the file in `exclude` instead.
 
+Empty strings are ignored. If no pattern remains, the plugin lints nothing, even with `lintOnStart` on or `lintDirtyOnly` off.
+
 ### `exclude`
 
 - Type: `string | string[]`
-- Default: `['node_modules', 'virtual:']`
+- Default: `['**/node_modules/**']`
 - Since: v1.0.0
 - Changed: v3.0.0 — accepts strings only. The default includes `virtual:`.
 - Changed: v7.0.0 — relative patterns resolve against the Vite root.
+- Changed: v7.0.1 — the default became `['**/node_modules/**']`, which excludes nested `node_modules` directories.
 
 The files not to lint. Most projects never change it. Change it only when the `include` and `exclude` ranges overlap.
 
 The plugin always ignores the virtual module. You do not configure that here.
 
 Relative patterns resolve against the Vite `root`, which defaults to `process.cwd()`. The value must be a valid [Picomatch 4](https://github.com/micromatch/picomatch) pattern.
+
+Patterns match the complete path. To exclude a directory, write `dist/**`; a bare directory name such as `dist` matches only that path.
 
 A full-project scan (`lintOnStart` on, or `lintDirtyOnly` off) passes each pattern to Stylelint as a negated glob (`!pattern`). So the value must also be a glob that Stylelint understands. In every mode, a file that this value matches is neither reported nor fixed.
 
@@ -132,6 +138,8 @@ A worker keeps Vite fast. The trade-off: the build no longer stops on Stylelint 
 The plugin clones the options into the worker. An option that cannot be cloned, such as a formatter function or a `customSyntax` object with functions, fails with an error. Use a formatter name or path string, or turn `lintInWorker` off.
 
 The build waits for the worker to finish its lint jobs before it stops the worker. The wait is limited to 120 s in build and 10 s under `serve`. After that, the plugin stops the worker and warns that results can be missing.
+
+Concurrent transform ids are batched in a short window and linted in one Stylelint call. In watch mode the worker stays alive across rebuilds, resets its scan caches at each `buildStart`, and stops when the watcher closes. A normal build stops the worker when the build ends.
 
 [vite-plugin-checker](https://github.com/fi3ework/vite-plugin-checker) solves the same problem. Pick whichever fits your setup.
 
@@ -174,6 +182,8 @@ This option applies under `serve` only. In `build` mode the native `context.erro
 
 Lint the files matched by `include` once, in the `buildStart` hook.
 
+The scan results are reused by later transforms until a file changes, so each problem is reported once. With `fix: true`, the cache holds the post-fix results. Each watch rebuild resets the scan and runs `lintOnStart` again.
+
 Under `serve`, a lint error is logged and the server still starts. Under `build`, a lint error fails the build.
 
 Without a cache, and without `lintInWorker`, this makes Vite's first start noticeably slower.
@@ -187,6 +197,8 @@ Without a cache, and without `lintInWorker`, this makes Vite's first start notic
 Outside the `buildStart` hook, lint only the files a request touches. The files matched by `exclude` are skipped.
 
 When this option is off, the plugin lints the whole project once per build: the files that `include` matches, minus the files that `exclude` matches. In dev, after a matching file changes, the next matching transform scans the project again.
+
+Concurrent transforms are batched into one Stylelint call. With `lintOnStart` on, the full-scan results are reused until a file changes.
 
 ### `emitError`
 
@@ -202,7 +214,7 @@ Emit found errors.
 - Default: `false`
 - Since: v2.1.0
 
-Emit found errors as warnings. Useful while prototyping.
+Emit found errors as warnings. Useful while prototyping. This flips the output channel only; the formatter still prints the original severity. When `emitWarningAsError` is on too, a promoted warning still counts as an error for the output channel.
 
 ### `emitWarning`
 
@@ -218,4 +230,4 @@ Emit found warnings.
 - Default: `false`
 - Since: v2.1.0
 
-Emit found warnings as errors.
+Emit found warnings as errors. This flips the output channel only; the formatter still prints the original severity. When `emitErrorAsWarning` is on too, an error that was not flipped still counts as an error for the output channel.

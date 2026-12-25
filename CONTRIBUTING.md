@@ -62,8 +62,8 @@ flowchart TD
   end
 
   subgraph Linter["Linter deep module (linter.ts)"]
-    CreateLinter["createLinter(options)<br/>lint(ids, context) / lintAll(context)"]
-    LintFiles["lintFiles<br/>dispatcher:<br/>lint (exclude as negated globs) → filter → report"]
+    CreateLinter["createLinter(resolved, adapters, root)<br/>lint(ids) / lintMany(ids) / lintAll() / reset()"]
+    LintFiles["lintFiles<br/>batch scheduler + scan cache<br/>lint (exclude as negated globs) → filter → report"]
     FilterResults["filterResults<br/>plain data: (linterResult, options) → { results, textType, errored }"]
     Report["report<br/>format + emit (context.error / console.log)"]
     ShouldIgnore["shouldIgnoreModule<br/>virtual / filter / vue-svelte style semantics"]
@@ -73,7 +73,7 @@ flowchart TD
   Client["client/<br/>overlay runtime + preamble"]
 
   Index -- "lint(ids) / lintAll()" --> CreateLinter
-  Worker -- "lint(id) / lintAll()" --> CreateLinter
+  Worker -- "lint(id) / lintMany(ids) / lintAll() / reset" --> CreateLinter
   Index -. "injects the runtime (serve + customOverlay)" .-> Client
   CreateLinter --> LintFiles
   LintFiles --> ShouldIgnore
@@ -84,26 +84,28 @@ flowchart TD
 
 ### Module responsibilities
 
-| Module      | Role                                                                                                                                                                                                                                                                                                   | Knows about                                                |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| `index.ts`  | Main-thread adapter. Holds `worker` / `linter` and wires the Vite hooks (`apply`, `configResolved`, `configureServer`, `buildStart`, `resolveId`, `load`, `transformIndexHtml`, `transform`, `buildEnd`, `closeBundle`). Batches the transform id with its watch files and runs the overlay handshake. | Vite plugin lifecycle, worker lifecycle, overlay handshake |
-| `worker.ts` | Worker adapter. Runs `lint`, `invalidate` and `remove` messages one at a time, answers `flush` after the queue drains, and forwards overlay payloads and errors to the main thread. Around 70 lines.                                                                                                   | Node `worker_threads` only                                 |
-| `linter.ts` | The deep module. Owns `createLinter`, `filterResults` (pure, exported for testing), `OverlayManager`, `report`, `shouldIgnoreModule` (exported for testing) and every private collaborator.                                                                                                            | Stylelint only, no Vite or worker concepts                 |
-| `utils.ts`  | `getOptions`, which normalizes user options into defaults.                                                                                                                                                                                                                                             | The option shape only                                      |
-| `client/`   | Browser side of the custom overlay. `preamble.ts` builds the inline bootstrap script; `runtime.ts` is a standalone ESM bundle (Shadow DOM, no imports) that renders the panel and answers the WebSocket handshake.                                                                                     | The DOM, the plugin's WebSocket events                     |
+| Module                | Role                                                                                                                                                                                                                                                                                                                                                                | Knows about                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `index.ts`            | Main-thread adapter. Holds `worker` / `linter` and wires the Vite hooks (`apply`, `configResolved`, `configureServer`, `buildStart`, `resolveId`, `load`, `transformIndexHtml`, `transform`, `buildEnd`, `closeBundle`, `closeWatcher`). Batches the transform id with its watch files, reuses the linter and worker in watch mode, and runs the overlay handshake. | Vite plugin lifecycle, worker lifecycle, overlay handshake |
+| `worker.ts`           | Worker adapter. Coalesces `lint` messages in a short window into one `lintMany` job, queues jobs, answers `flush` after the queue drains, runs `lintAll` on `reset`, and forwards overlay payloads and serialized errors to the main thread. Around 100 lines.                                                                                                      | Node `worker_threads` only                                 |
+| `linter.ts`           | The deep module. Owns `createLinter`, `lintMany`, `reset`, the scan cache and lint batch scheduler, `filterResults` (pure, exported for testing), `OverlayManager`, `report`, `shouldIgnoreModule` (exported for testing) and every private collaborator.                                                                                                           | Stylelint only, no Vite or worker concepts                 |
+| `utils.ts`            | `getOptions`, which splits user options into `{ plugin, stylelint }`; pattern normalization and root-based filter compilation.                                                                                                                                                                                                                                      | The option shape only                                      |
+| `serialized-error.ts` | Serializes `Error` (name, message, stack and cause chain) across the worker boundary and rebuilds it on the main thread.                                                                                                                                                                                                                                            | `Error` only                                               |
+| `client/`             | Browser side of the custom overlay. `preamble.ts` builds the inline bootstrap script; `runtime.ts` is a standalone ESM bundle (Shadow DOM, no imports) that renders the panel and answers the WebSocket handshake.                                                                                                                                                  | The DOM, the plugin's WebSocket events                     |
 
 ### Key design rules
 
-- **The `Linter` is the only place that schedules a lint pass.** Adapters translate their outside world (Vite hooks, worker messages) into `lint(ids)` / `lintAll()` calls. They never assemble `stylelint.lint(...)` plus a formatter themselves.
+- **The `Linter` is the only place that schedules a lint pass.** Adapters translate their outside world (Vite hooks, worker messages) into `lint(ids)` / `lintMany(ids)` / `lintAll()` calls. They never assemble `stylelint.lint(...)` plus a formatter themselves.
 - **`context` is a per-call parameter, not a captured closure.** Vite runs transform hooks concurrently, so a shared context would be overwritten between concurrent lints and emit would reach the wrong module's `PluginContext`. The main-thread adapter passes `this` at call time, and the serve `buildStart` hook passes a non-throwing logger adapter; the worker omits it and emits to stdout only.
-- **`adapters` is the seam between the two adapters.** `createLinter(options, adapters)` takes an optional `emit` (how to write formatted text), `onOverlayPayload` (where structured overlay data goes) and `onError` (where a Stylelint start failure goes).
-- **`buildEnd` flushes the worker before it stops it.** The worker queues lint jobs; a `flush` message resolves only after the queue drains. The wait is limited to 120 s in build and 10 s under `serve`; after that, `index.ts` warns. `index.ts` then terminates the worker and clears the reference so a watch rebuild starts a fresh one. Options are checked for structured-cloneability before the worker starts, and a crashed worker is recreated lazily on the next lint.
-- **Full-project scans are shared within a build.** With `lintDirtyOnly: false`, the first scan serves later transforms. In dev, a matching file change invalidates the scan before the next matching transform. A full scan replaces the overlay table, so a file that is no longer on disk loses its entry.
+- **`adapters` is the seam between the two adapters.** `createLinter(resolved, adapters, root)` takes an optional `emit` (how to write formatted text), `onOverlayPayload` (where structured overlay data goes) and `onError` (where a Stylelint start failure goes).
+- **Transform ids are batched in a short window.** In the main thread, concurrent `lint(id, context)` calls coalesce in the linter and keep each module's context; in the worker, `lint` messages coalesce into one `lintMany(ids)` job. Each batch runs one Stylelint call and one overlay `upsert`.
+- **`buildEnd` flushes the worker and watch rebuilds reuse it.** The worker queues lint jobs; a `flush` message resolves only after the queue drains. The wait is limited to 120 s in build and 10 s under `serve`; after that, `index.ts` warns and terminates the worker. A normal build stops the worker in `buildEnd`; `closeBundle` stops any remaining worker when not in watch mode. In watch mode `buildStart` reuses the worker and the linter, sends `reset` to clear scan caches and start `lintOnStart` again, and `closeWatcher` stops the worker when the watcher closes. Options are checked for structured-cloneability before the worker starts, and a crashed worker is recreated lazily on the next lint.
+- **Full-project scans are shared within a build.** With `lintDirtyOnly: false`, the first scan serves later transforms, and `lintOnStart` can request that scan. A successful scan records its files; later transforms reuse the result until a watcher change or `invalidate` drops the path, and `fix: true` caches the post-fix results. Each watch rebuild resets the scan. A full scan replaces the overlay table, so a file that is no longer on disk loses its entry.
 - **Excluded files never reach Stylelint.** Stylelint writes fixes inside `lint()`, so a full-project scan passes each `exclude` pattern as a negated glob. An excluded file is neither reported nor rewritten.
-- **`filterResults` works on plain data.** `(linterResult, options) → { results, textType, errored }`, no I/O and no Stylelint instance, which is why it carries the tests for the emit-filter and textType logic. It does not mutate its input. Invalid option warnings and parse errors are kept and always use the error channel. `report` (format + emit) stays private; `createLinter` and the example cover it.
+- **`filterResults` works on plain data.** `(linterResult, options) → { results, textType, errored }`, no I/O and no Stylelint instance, which is why it carries the tests for the emit-filter and textType logic. It does not mutate its input. Invalid option warnings and parse errors are kept and always use the error channel. `textType` uses the effective severity after both flips: a promoted warning counts as an error even when `emitErrorAsWarning` is also on, and a flipped error does not. `report` (format + emit) stays private; `createLinter` and the example cover it.
 - **Worker color matches the main thread.** A worker's stdout is a pipe, not a TTY, so picocolors disables color at module load. `index.ts` passes the main thread's color support through `getWorkerEnv`, honors explicit user overrides (`NO_COLOR` / `FORCE_COLOR`), and forces color on only when the parent is a TTY.
 - **`.vue` / `.svelte` style semantics are the opposite of the ESLint plugin.** Stylelint lints `<style>` blocks, so `xxx.vue?type=style` / `yyy.svelte?type=style` modules are kept while plain `.vue` / `.svelte` modules are ignored. See `shouldIgnoreModule`.
-- **Plugin options and Stylelint options share one namespace.** `StylelintPluginOptions` extends every `StylelintLinterOptions` field except `formatter`, which widens to accept a path string. `PLUGIN_OPTION_KEYS` (`constants.ts`) separates them by exclusion inside `getStylelintLinterOptions`. **Append every new plugin option to `PLUGIN_OPTION_KEYS`**, otherwise it is silently forwarded to `stylelint.lint()`. `cache`, `cacheLocation` and `fix` are absent on purpose: they are real Stylelint options the plugin forwards.
+- **Plugin options and Stylelint options share one namespace.** `StylelintPluginOptions` extends every `StylelintLinterOptions` field except `formatter`, which widens to accept a path string. `getOptions` splits the user object into `ResolvedOptions { plugin, stylelint }`: plugin-owned fields are defaulted in `plugin`, while `cache` (default `true`), `cwd`, `fix` and the rest of Stylelint's linter options stay in `stylelint`. `createLinter` spreads only `resolved.stylelint` into `stylelint.lint()`, so no plugin key can leak into Stylelint. `formatter` stays in `plugin`: the plugin formats the filtered results itself and gives Stylelint a no-op formatter.
 
 ### Custom overlay
 
@@ -113,14 +115,13 @@ A payload can arrive before the ping, or before `configureServer` runs. It waits
 
 When `server.hmr` or `server.ws` is disabled, `configResolved` warns once and disables the custom overlay, falling back to terminal output.
 
-The degrade timer starts when an HTML entry is served. If no ping arrives within `OVERLAY_DEGRADE_GRACE_MS` (2000 ms), the runtime could not load. The plugin warns once and stops pushing. A later ping resumes pushes. `closeBundle` clears the timer when the server closes.
+The degrade timer starts when an HTML entry is served. If no ping arrives within `OVERLAY_DEGRADE_GRACE_MS` (2000 ms), the runtime could not load. The plugin warns once and stops pushing. A later ping resumes pushes. `closeBundle` and `closeWatcher` clear the timer when the server closes.
 
 ### Adding a new plugin option
 
 1. Add the field to `StylelintPluginOptions` / `StylelintPluginUserOptions` in `types.ts`, with a bilingual JSDoc comment matching the existing style.
-2. Set its default in `getOptions` (`utils.ts`).
-3. **Append the field name to `PLUGIN_OPTION_KEYS`** (`constants.ts`). This step is easy to miss and fails silently: without it the option reaches `stylelint.lint()`.
-4. If the option affects filtering or the textType decision, extend `filterResults` and add a test in `linter.test.ts`.
+2. Set its default in `getOptions` (`utils.ts`) under the right group (`plugin` or `stylelint`).
+3. If the option affects filtering or the textType decision, extend `filterResults` and add a test in `linter.test.ts`; update both `docs/docs/*/guide/options.md` pages if it is documented.
 
 ## Documentation site
 

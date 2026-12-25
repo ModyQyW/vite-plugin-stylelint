@@ -48,7 +48,7 @@ Full-project scans pass the root-resolved patterns to `stylelint.lint`, so they 
 
 ### Defaults
 
-No default changed between 6.x and 7.0.
+No default changed between 6.x and 7.0.0. 7.0.1 changed the default `exclude` to `['**/node_modules/**']`, which excludes nested `node_modules` directories; virtual modules are still always ignored.
 
 ## To 6.0
 
