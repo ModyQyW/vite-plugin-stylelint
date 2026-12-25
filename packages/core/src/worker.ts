@@ -70,30 +70,38 @@ if (options.lintOnStart) {
   enqueue(() => linter.lintAll());
 }
 
-parentPort?.on("message", (message: WorkerRequest) => {
-  if (message.type === "lint") {
+const messageHandlers: {
+  [K in WorkerRequest["type"]]: (message: Extract<WorkerRequest, { type: K }>) => void;
+} = {
+  lint: (message) => {
     pendingLintIds.add(message.id);
     lintBatchScheduler.schedule();
+  },
+  flush: () => {
+    lintBatchScheduler.flush();
+    queue.then(() =>
+      parentPort?.postMessage({ type: "flushed" } satisfies WorkerResponse),
+    );
+  },
+  invalidate: (message) => {
+    lintBatchScheduler.flush();
+    enqueue(() => linter.invalidate(message.id));
+  },
+  remove: (message) => {
+    lintBatchScheduler.flush();
+    enqueue(() => linter.remove(message.id));
+  },
+  reset: () => {
+    lintBatchScheduler.flush();
+    enqueue(() => linter.reset());
+  },
+};
+
+parentPort?.on("message", (message: WorkerRequest) => {
+  const handler = messageHandlers[message.type];
+  if (!handler) {
+    message satisfies never;
     return;
   }
-  // Keep message order: finish the pending lint batch before invalidating,
-  // resetting, flushing, or removing anything.
-  lintBatchScheduler.flush();
-  switch (message.type) {
-    case "flush":
-      queue.then(() =>
-        parentPort?.postMessage({ type: "flushed" } satisfies WorkerResponse),
-      );
-      break;
-    case "invalidate":
-      enqueue(() => linter.invalidate(message.id));
-      break;
-    case "remove":
-      enqueue(() => linter.remove(message.id));
-      break;
-    default: {
-      message satisfies never;
-      break;
-    }
-  }
+  handler(message as any);
 });
