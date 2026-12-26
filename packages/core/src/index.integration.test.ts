@@ -12,7 +12,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ConfigEnv, Plugin, UserConfig } from "vite";
 import { build, createLogger, createServer, normalizePath } from "vite";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { WS_OVERLAY_EVENT, WS_RUNTIME_LOADED_EVENT } from "./constants";
 import type StylelintPluginFactory from "./index";
 import { makeCountingStylelintSource } from "./test-fixtures";
@@ -24,7 +24,6 @@ const distEntry = path.join(coreRoot, "dist", "index.mjs");
 const INVALID_OPTION_ERROR = /Invalid Option|Unexpected option value/u;
 
 let StylelintPlugin: typeof StylelintPluginFactory;
-const createdDirs: string[] = [];
 
 beforeAll(async () => {
   execFileSync("pnpm", ["exec", "tsdown"], {
@@ -68,7 +67,8 @@ const makeProject = async (files: Record<string, string>) => {
   const dir = await mkdtemp(
     path.join(await realpath(tmpdir()), "vite-plugin-stylelint-index-"),
   );
-  createdDirs.push(dir);
+  // Register before watchers or dev servers so LIFO teardown closes them first.
+  onTestFinished(() => rm(dir, { force: true, recursive: true }));
   await Promise.all(
     Object.entries(files).map(async ([name, content]) => {
       const filePath = path.join(dir, name);
@@ -111,13 +111,6 @@ const makeNextBuild = (watcher: BuildWatcher) => () => {
   });
   return promise;
 };
-
-afterEach(async () => {
-  await Promise.all(
-    createdDirs.map((dir) => rm(dir, { force: true, recursive: true })),
-  );
-  createdDirs.length = 0;
-});
 
 describe("plugin creation", () => {
   it("accepts an empty include pattern", () => {
@@ -555,9 +548,7 @@ export default {
 });
 
 describe("watch lifecycle", () => {
-  it("reuses the linter across watch rebuilds and resets scan caches", async ({
-    onTestFinished,
-  }) => {
+  it("reuses the linter across watch rebuilds and resets scan caches", async () => {
     const root = await makeProject({
       "stylelint.mjs": makeCountingStylelintSource({
         initLog: "init.log",
@@ -612,9 +603,7 @@ describe("watch lifecycle", () => {
     expect(nextLints).toHaveLength(2);
   });
 
-  it("reuses one worker and stylelint instance across watch rebuilds", async ({
-    onTestFinished,
-  }) => {
+  it("reuses one worker and stylelint instance across watch rebuilds", async () => {
     const root = await makeProject({
       "stylelint.mjs": makeCountingStylelintSource({
         initLog: "init.log",
@@ -672,9 +661,7 @@ describe("watch lifecycle", () => {
 });
 
 describe("main thread", () => {
-  it("logs lint errors at serve startup without rejecting createServer", async ({
-    onTestFinished,
-  }) => {
+  it("logs lint errors at serve startup without rejecting createServer", async () => {
     const dir = await makeProject({ "src/a.css": "a { color: #zzz; }\n" });
     const logger = createLogger("silent");
     const errors = vi.spyOn(logger, "error");
@@ -701,9 +688,7 @@ describe("main thread", () => {
     ).toBe(true);
   });
 
-  it("injects the overlay preamble and serves the runtime module", async ({
-    onTestFinished,
-  }) => {
+  it("injects the overlay preamble and serves the runtime module", async () => {
     const dir = await makeProject({
       "index.html": "<!doctype html><html><body></body></html>",
     });
@@ -735,9 +720,7 @@ describe("main thread", () => {
     expect(runtime?.code).toContain("vite-plugin-stylelint-overlay");
   });
 
-  it("reports a Stylelint start failure before the first lint", async ({
-    onTestFinished,
-  }) => {
+  it("reports a Stylelint start failure before the first lint", async () => {
     const dir = await makeProject({ "src/a.css": "a {}\n" });
     const logger = createLogger("silent");
     const errors = vi.spyOn(logger, "error");
