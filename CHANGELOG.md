@@ -3,6 +3,20 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [7.1.0](https://github.com/ModyQyW/vite-plugin-stylelint/compare/v7.0.1...v7.1.0) (2026-12-30)
+
+### Features
+
+* **core:** export FilterPattern type ([f137919](https://github.com/ModyQyW/vite-plugin-stylelint/commit/f1379199ece6d583f1c08c210e9bfb79d2eccb4c)) - by @ModyQyW
+
+### Bug Fixes
+
+* **core:** guard stale scans, defer scan cache on errors, and allow Windows watch paths ([71e7437](https://github.com/ModyQyW/vite-plugin-stylelint/commit/71e74377ed61253aca1457df86aa383f22e410af)) - by @ModyQyW
+* **core:** harden custom overlay base path, diagnostics, and runtime UX ([3edd1cd](https://github.com/ModyQyW/vite-plugin-stylelint/commit/3edd1cd44caad32eb7edce7ad7b6e7b7fbee0877)) - by @ModyQyW
+* **core:** isolate batched transform errors, retry failed scans, and align scan globs ([29545f6](https://github.com/ModyQyW/vite-plugin-stylelint/commit/29545f6e6d312fb478c949e877ae5c0b9753654d)) - by @ModyQyW
+* **core:** preserve overlay scroll position and harden runtime config ([049f16c](https://github.com/ModyQyW/vite-plugin-stylelint/commit/049f16c195b6355490efa8d86e6ad7c6329c4549)) - by @ModyQyW
+* **core:** stop serve worker on build.watch, batch worker IPC, and gate worker overlay ([99e4eb9](https://github.com/ModyQyW/vite-plugin-stylelint/commit/99e4eb913a4b00f5950badb676ddfadff70bd3ad)) - by @ModyQyW
+
 ## [7.0.1](https://github.com/ModyQyW/vite-plugin-stylelint/compare/v7.0.0...v7.0.1) (2026-12-25)
 
 ### Bug Fixes
