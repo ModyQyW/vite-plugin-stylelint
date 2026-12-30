@@ -11,6 +11,7 @@ const debug = createDebug(`${PLUGIN_NAME}:worker`);
 
 const options = workerData.options as ResolvedOptions;
 const { plugin } = options;
+const overlayActive = Boolean(workerData.overlayActive);
 const root = workerData.root as string | undefined;
 
 // Errors reach the main thread, which owns the logger. A failed Stylelint start
@@ -31,7 +32,7 @@ const postError = (error: unknown) => {
 // main thread via parentPort; the main thread then pushes it over WebSocket to
 // the browser. The terminal channel keeps using the legacy stdout path (no
 // `emit` adapter → falls back to `log()`/`console.log`).
-const onOverlayPayload: OverlayPayloadSink | undefined = plugin.customOverlay
+const onOverlayPayload: OverlayPayloadSink | undefined = overlayActive
   ? (payload) =>
       parentPort?.postMessage({
         type: "overlay-payload",
@@ -68,7 +69,9 @@ debug("==== worker start ====");
 
 parentPort?.on("message", (message: WorkerRequest) => {
   if (message.type === "lint") {
-    pendingLintIds.add(message.id);
+    for (const id of message.ids) {
+      pendingLintIds.add(id);
+    }
     lintBatchScheduler.schedule();
     return;
   }

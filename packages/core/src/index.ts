@@ -306,7 +306,11 @@ export default function StylelintPlugin(
     }
     debug("Initialize worker");
     const createdWorker = new Worker(resolve(__dirname, `worker${ext}`), {
-      workerData: { options: resolvedOptions, root: resolvedRoot },
+      workerData: {
+        options: resolvedOptions,
+        overlayActive: overlayActive && command === "serve",
+        root: resolvedRoot,
+      },
       // Worker stdout is a pipe, not a TTY, so picocolors/chalk disable color
       // at module load. Forward the main thread's color support so worker
       // output matches the main-thread path. Only force color when the main
@@ -366,7 +370,7 @@ export default function StylelintPlugin(
       // Environment type has no `command` field; capture it from the config.
       ({ logger, command } = config);
       resolvedBase = config.base || "/";
-      isWatchMode = Boolean(config.build?.watch);
+      isWatchMode = command === "build" && Boolean(config.build?.watch);
       // include/exclude and the Stylelint `cwd` resolve against the Vite root.
       resolvedRoot = config.root;
       setTransformIdFilter(config.root);
@@ -508,12 +512,10 @@ export default function StylelintPlugin(
         // worker
         if (options.lintInWorker) {
           const currentWorker = ensureWorker();
-          for (const watchedId of ids) {
-            currentWorker.postMessage({
-              type: "lint",
-              id: watchedId,
-            } satisfies WorkerRequest);
-          }
+          currentWorker.postMessage({
+            type: "lint",
+            ids,
+          } satisfies WorkerRequest);
           return;
         }
         // no worker

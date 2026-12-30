@@ -545,6 +545,75 @@ export default {
       ),
     ).toHaveLength(1);
   });
+
+  it("stops the worker when a serve server closes even if build.watch is set", async () => {
+    const dir = await makeProject({
+      "src/a.css": "a { color: #fff; }\n",
+    });
+    const server = await createServer({
+      build: { watch: {} },
+      configFile: false,
+      logLevel: "silent",
+      plugins: [
+        StylelintPlugin({
+          cache: false,
+          config: { rules: {} },
+          lintInWorker: true,
+          test: true,
+        }),
+      ],
+      root: dir,
+      server: { middlewareMode: true, ws: false },
+    });
+    await server.transformRequest("/src/a.css");
+    await server.close();
+
+    const activeWorkers = (
+      process as unknown as {
+        _getActiveHandles: () => Array<{ constructor?: { name?: string } }>;
+      }
+    )
+      ._getActiveHandles()
+      .filter((handle) => handle.constructor?.name === "Worker");
+    expect(activeWorkers).toHaveLength(0);
+  });
+
+  it("does not emit overlay payloads from the worker in build mode", async () => {
+    const dir = await makeProject({
+      "formatter.mjs": "export default () => '';\n",
+      "src/main.js": 'import "./a.css";\n',
+      "src/a.css": "a { color: #zzz; }\n",
+    });
+    const plugin = StylelintPlugin({
+      build: true,
+      cache: false,
+      config: { rules: { "color-no-invalid-hex": true } },
+      customOverlay: true,
+      formatter: "./formatter.mjs",
+      lintInWorker: true,
+      test: true,
+    }) as unknown as CallablePlugin;
+    const { handlers, sent, server } = fakeServer();
+    plugin.configResolved?.({
+      base: "/",
+      command: "build",
+      logger: createLogger("silent"),
+      root: dir,
+    });
+    plugin.configureServer?.(server);
+    handlers.get(WS_RUNTIME_LOADED_EVENT)?.();
+    await plugin.buildStart?.();
+    const { transform } = plugin;
+    const runTransform =
+      typeof transform === "function" ? transform : transform?.handler;
+    await runTransform?.call(
+      {},
+      "",
+      normalizePath(path.join(dir, "src/a.css")),
+    );
+    await plugin.buildEnd?.();
+    expect(sent).toEqual([]);
+  });
 });
 
 describe("watch lifecycle", () => {
