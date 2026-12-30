@@ -514,4 +514,83 @@ describe("createLinter with the installed Stylelint", () => {
     expect(existsSync(join(dir, "init.log"))).toBe(false);
     expect(existsSync(join(dir, "calls.log"))).toBe(false);
   });
+
+  it("retries lintAll after a failure when lintDirtyOnly is false", async () => {
+    const dir = await makeProject({
+      "src/a.css": "a { color: #fff; }\n",
+      "retry-stylelint.mjs": `let calls = 0;
+export default {
+  formatters: { string: Promise.resolve(() => "") },
+  lint: async (options) => {
+    calls += 1;
+    if (calls === 1) {
+      throw new Error("transient lint failure");
+    }
+    return {
+      cwd: options.cwd ?? "",
+      results: [
+        {
+          source: ${JSON.stringify("")},
+          ignored: false,
+          deprecations: [],
+          invalidOptionWarnings: [],
+          parseErrors: [],
+          warnings: [],
+        },
+      ],
+      errored: false,
+      report: "",
+    };
+  },
+};
+`,
+    });
+    const linter = createLinter(
+      getOptions({
+        cache: false,
+        lintDirtyOnly: false,
+        stylelintPath: "./retry-stylelint.mjs",
+      }),
+      {},
+      dir,
+    );
+
+    await expect(linter.lintAll()).rejects.toThrow("transient lint failure");
+    await expect(
+      linter.lint(normalizePath(join(dir, "src/a.css"))),
+    ).resolves.toBeUndefined();
+  });
+
+  it("does not report or fix a **-excluded file outside root when cwd is set", async () => {
+    const badCss = "a {\n  color: #zzz;\n  background: #FFFFFF;\n}\n";
+    const dir = await makeProject({
+      "app/src/a.css": "a {\n  color: #fff;\n}\n",
+      "shared/generated/bad.css": badCss,
+    });
+    const emitted: string[] = [];
+    const linter = createLinter(
+      getOptions({
+        cache: false,
+        config: {
+          rules: {
+            "color-hex-length": "short",
+            "color-no-invalid-hex": true,
+          },
+        },
+        cwd: dir,
+        exclude: ["**/generated/**"],
+        fix: true,
+        include: ["src/**/*.css", "../shared/**/*.css"],
+      }),
+      { emit: ({ formattedText }) => emitted.push(formattedText) },
+      join(dir, "app"),
+    );
+
+    await linter.lintAll();
+
+    expect(emitted).toEqual([]);
+    expect(await readFile(join(dir, "shared/generated/bad.css"), "utf8")).toBe(
+      badCss,
+    );
+  });
 });

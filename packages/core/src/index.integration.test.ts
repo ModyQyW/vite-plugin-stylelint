@@ -745,6 +745,69 @@ describe("main thread", () => {
       );
     });
   });
+
+  it("isolates errors across concurrent transforms in a batch", async () => {
+    const dir = await makeProject({
+      "src/bad.css": "a { color: #zzz; }\n",
+      "src/bad2.css": "b { color: #yyy; }\n",
+      "src/good.css": "c { color: #fff; }\n",
+    });
+    const server = await createServer({
+      configFile: false,
+      logLevel: "silent",
+      plugins: [
+        StylelintPlugin({
+          cache: false,
+          config: { rules: { "color-no-invalid-hex": true } },
+          test: true,
+        }),
+      ],
+      root: dir,
+      server: { middlewareMode: true, ws: false },
+    });
+    onTestFinished(() => server.close());
+
+    const [resBad, resGood] = await Promise.allSettled([
+      server.transformRequest("/src/bad.css"),
+      server.transformRequest("/src/good.css"),
+    ]);
+    expect(resBad.status).toBe("rejected");
+    if (resBad.status === "rejected") {
+      expect(String(resBad.reason)).toContain("#zzz");
+    }
+    expect(resGood.status).toBe("fulfilled");
+
+    const server2 = await createServer({
+      configFile: false,
+      logLevel: "silent",
+      plugins: [
+        StylelintPlugin({
+          cache: false,
+          config: { rules: { "color-no-invalid-hex": true } },
+          test: true,
+        }),
+      ],
+      root: dir,
+      server: { middlewareMode: true, ws: false },
+    });
+    onTestFinished(() => server2.close());
+
+    const [resB1, resB2] = await Promise.allSettled([
+      server2.transformRequest("/src/bad.css"),
+      server2.transformRequest("/src/bad2.css"),
+    ]);
+    expect(resB1.status).toBe("rejected");
+    expect(resB2.status).toBe("rejected");
+    if (resB1.status === "rejected") {
+      expect(String(resB1.reason)).toContain("#zzz");
+    }
+    if (resB2.status === "rejected") {
+      expect(String(resB2.reason)).toContain("#yyy");
+    }
+    await expect(server2.transformRequest("/src/bad2.css")).rejects.toThrow(
+      "#yyy",
+    );
+  });
 });
 
 // A fake dev server that records overlay pushes and keeps the hook handlers.

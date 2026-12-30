@@ -451,7 +451,10 @@ export function createLinter(
   // is too late. A negated glob keeps an excluded file out of the scan, the
   // report and the fix.
   const toScanPattern = (pattern: string) =>
-    stylelint.cwd === undefined || root === undefined || isAbsolute(pattern)
+    stylelint.cwd === undefined ||
+    root === undefined ||
+    isAbsolute(pattern) ||
+    pattern.startsWith("**")
       ? pattern
       : normalizePath(resolve(root, pattern));
   const fullScanFiles = [
@@ -558,12 +561,41 @@ export function createLinter(
     );
   };
 
+  const reportBatchResults = (
+    linterResult: StylelintLinterResult,
+    contextsByFile: Map<string, LinterContext | undefined>,
+  ): Map<string, unknown> => {
+    const errorsByFile = new Map<string, unknown>();
+    for (const result of linterResult.results) {
+      const single = filterResults(
+        { ...linterResult, results: [result] },
+        plugin,
+      );
+      if (single.results.length === 0) {
+        continue;
+      }
+      const fileKey = normalizePath(result.source ?? "");
+      try {
+        report(
+          single,
+          linterResult,
+          formatter,
+          contextsByFile.get(fileKey),
+          adapters?.emit,
+        );
+      } catch (error) {
+        errorsByFile.set(fileKey, error);
+      }
+    }
+    return errorsByFile;
+  };
+
   const lintFiles = async (
     files: FilterPattern,
     context?: LinterContext,
     full = false,
     contextsByFile?: Map<string, LinterContext | undefined>,
-  ) => {
+  ): Promise<Map<string, unknown> | undefined> => {
     const patterns = normalizePatterns(files);
     if (patterns.length === 0) {
       return;
@@ -581,43 +613,47 @@ export function createLinter(
     const filtered = filterResults(linterResult, plugin);
     const { results } = filtered;
     pushOverlay(linterResult, results, full);
-    rememberScanned(linterResult.results, full);
     // No problem left in these files: nothing to report.
     if (results.length === 0) {
+      rememberScanned(linterResult.results, full);
       return;
     }
     if (contextsByFile) {
       // A batch from concurrent transform hooks reports each file through the
-      // PluginContext of the module that requested it.
-      for (const result of linterResult.results) {
-        const single = filterResults(
-          { ...linterResult, results: [result] },
-          plugin,
-        );
-        if (single.results.length === 0) {
-          continue;
-        }
-        report(
-          single,
-          linterResult,
-          formatter,
-          contextsByFile.get(normalizePath(result.source ?? "")),
-          adapters?.emit,
-        );
-      }
-      return;
+      // PluginContext of the module that requested it. Isolate throws so one
+      // failing file never aborts or swallows sibling files' reports.
+      const errorsByFile = reportBatchResults(linterResult, contextsByFile);
+      rememberScanned(
+        linterResult.results.filter(
+          (result) => !errorsByFile.has(normalizePath(result.source ?? "")),
+        ),
+        full,
+      );
+      return errorsByFile;
     }
-    return report(filtered, linterResult, formatter, context, adapters?.emit);
+    rememberScanned(linterResult.results, full);
+    report(filtered, linterResult, formatter, context, adapters?.emit);
   };
 
   // With `lintDirtyOnly` off, every transform needs the same full-project scan.
-  // Run it once per build and share it until a matching file changes.
+  // Run it once per build and share it until a matching file changes. Clear a
+  // rejected scan so the next request can retry after the user fixes config.
   let lintAllPromise: Promise<void> | undefined;
-  const lintAll = (context?: LinterContext) => {
+  const lintAll = (context?: LinterContext): Promise<void> => {
     if (plugin.lintDirtyOnly) {
-      return lintFiles(fullScanFiles, context, true);
+      return lintFiles(fullScanFiles, context, true).then(() => undefined);
     }
-    lintAllPromise ??= lintFiles(fullScanFiles, context, true);
+    if (!lintAllPromise) {
+      const pending = lintFiles(fullScanFiles, context, true)
+        .then(() => undefined)
+        .catch((error) => {
+          if (lintAllPromise === pending) {
+            lintAllPromise = undefined;
+          }
+          throw error;
+        });
+      lintAllPromise = pending;
+    }
     return lintAllPromise;
   };
 
@@ -648,12 +684,27 @@ export function createLinter(
   }
   const pendingLints: PendingLintCall[] = [];
 
+  const settleBatchCall = (
+    call: PendingLintCall,
+    filePaths: string[],
+    errorsByFile: Map<string, unknown> | undefined,
+  ) => {
+    const failedPath = errorsByFile
+      ? filePaths.find((filePath) => errorsByFile.has(filePath))
+      : undefined;
+    if (failedPath !== undefined && errorsByFile) {
+      call.reject(errorsByFile.get(failedPath));
+      return;
+    }
+    call.resolve();
+  };
+
   const flushPendingLints = () => {
     if (pendingLints.length === 0) {
       return;
     }
     const calls = pendingLints.splice(0);
-    const active: PendingLintCall[] = [];
+    const active: Array<{ call: PendingLintCall; filePaths: string[] }> = [];
     const files: string[] = [];
     const contextsByFile = new Map<string, LinterContext | undefined>();
     for (const call of calls) {
@@ -662,26 +713,28 @@ export function createLinter(
         call.resolve();
         continue;
       }
-      active.push(call);
+      const filePaths: string[] = [];
       for (const id of pendingIds) {
         const filePath = normalizePath(getFilePath(id));
+        filePaths.push(filePath);
         if (!contextsByFile.has(filePath)) {
           contextsByFile.set(filePath, call.context);
           files.push(filePath);
         }
       }
+      active.push({ call, filePaths });
     }
     if (files.length === 0) {
       return;
     }
     void lintFiles(files, undefined, false, contextsByFile).then(
-      () => {
-        for (const call of active) {
-          call.resolve();
+      (errorsByFile) => {
+        for (const { call, filePaths } of active) {
+          settleBatchCall(call, filePaths, errorsByFile);
         }
       },
       (error) => {
-        for (const call of active) {
+        for (const { call } of active) {
           call.reject(error);
         }
       },
