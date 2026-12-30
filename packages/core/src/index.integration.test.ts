@@ -877,6 +877,34 @@ describe("main thread", () => {
       "#yyy",
     );
   });
+
+  it("re-reports an unfixed error on repeated requests when lintDirtyOnly is false", async () => {
+    const dir = await makeProject({
+      "src/bad.css": "a { color: #zzz; }\n",
+    });
+    const server = await createServer({
+      configFile: false,
+      logLevel: "silent",
+      plugins: [
+        StylelintPlugin({
+          cache: false,
+          config: { rules: { "color-no-invalid-hex": true } },
+          lintDirtyOnly: false,
+          test: true,
+        }),
+      ],
+      root: dir,
+      server: { middlewareMode: true, ws: false },
+    });
+    onTestFinished(() => server.close());
+
+    await expect(server.transformRequest("/src/bad.css")).rejects.toThrow(
+      "color-no-invalid-hex",
+    );
+    await expect(server.transformRequest("/src/bad.css")).rejects.toThrow(
+      "color-no-invalid-hex",
+    );
+  });
 });
 
 // A fake dev server that records overlay pushes and keeps the hook handlers.

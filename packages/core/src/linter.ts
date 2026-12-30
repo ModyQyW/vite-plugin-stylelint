@@ -177,7 +177,9 @@ const initializeStylelint = async (
 // https://github.com/vitejs/vite/blob/main/packages/vite/src/node/plugins/importMetaGlob.ts
 // https://vite.dev/guide/api-plugin#virtual-modules-convention
 const isVirtualModule = (id: string) =>
-  id.startsWith("virtual:") || id[0] === "\0" || !id.includes("/");
+  id.startsWith("virtual:") ||
+  id[0] === "\0" ||
+  !(id.includes("/") || id.includes("\\"));
 
 const getFilePath = (id: string) => normalizePath(id).split("?")[0];
 
@@ -524,9 +526,25 @@ export function createLinter(
     ? new OverlayManager()
     : undefined;
 
-  // Files whose latest lint result was already reported by the current scan.
-  // A full scan replaces this set; a file change drops the affected entries.
+  // Track files that the current scan already reported.
+  // A full scan replaces this set. A file change removes matching entries.
+  // `scanEpoch` and `changeSeq` drop results from scans invalidated mid-flight.
   const scannedFiles = new Set<string>();
+  let scanEpoch = 0;
+  let changeSeq = 0;
+  let activeScans = 0;
+  const staleTargets = new Map<string, number>();
+
+  const markStale = (id: string) => {
+    if (activeScans === 0) {
+      return;
+    }
+    changeSeq += 1;
+    const [target = ""] = normalizePath(id).split("?");
+    if (target) {
+      staleTargets.set(target, changeSeq);
+    }
+  };
 
   const isPendingLint = (id: string) =>
     !(
@@ -629,39 +647,73 @@ export function createLinter(
     if (patterns.length === 0) {
       return;
     }
-    await ready;
-    const linterResult = await stylelintInstance.lint({
-      ...stylelintOptions,
-      files: patterns,
-    });
-    // A file scan with no result changes nothing. A full scan with no result
-    // continues, because it must clear the overlay table.
-    if (!linterResult || (linterResult.results.length === 0 && !full)) {
-      return;
-    }
-    const filtered = filterResults(linterResult, plugin);
-    const { results } = filtered;
-    pushOverlay(linterResult, results, full);
-    // No problem left in these files: nothing to report.
-    if (results.length === 0) {
-      rememberScanned(linterResult.results, full);
-      return;
-    }
-    if (contextsByFile) {
-      // A batch from concurrent transform hooks reports each file through the
-      // PluginContext of the module that requested it. Isolate throws so one
-      // failing file never aborts or swallows sibling files' reports.
-      const errorsByFile = reportBatchResults(linterResult, contextsByFile);
-      rememberScanned(
-        linterResult.results.filter(
-          (result) => !errorsByFile.has(normalizePath(result.source ?? "")),
-        ),
-        full,
+    const startEpoch = scanEpoch;
+    const startSeq = changeSeq;
+    activeScans += 1;
+    try {
+      await ready;
+      const linterResult = await stylelintInstance.lint({
+        ...stylelintOptions,
+        files: patterns,
+      });
+      if (scanEpoch !== startEpoch || !linterResult) {
+        return;
+      }
+      const isStaleDuringScan = (filePath: string) => {
+        if (changeSeq === startSeq) {
+          return false;
+        }
+        for (const [target, seq] of staleTargets) {
+          if (seq > startSeq && matchesPath(filePath, target)) {
+            return true;
+          }
+        }
+        return false;
+      };
+      const freshResults = linterResult.results.filter(
+        (result) => !isStaleDuringScan(normalizePath(result.source ?? "")),
       );
-      return errorsByFile;
+      const applyFull = full && changeSeq === startSeq;
+      // Stop early for an empty file scan.
+      // Continue for an empty full scan so it clears the overlay table and scan cache.
+      if (freshResults.length === 0 && !applyFull) {
+        return;
+      }
+      const freshLinterResult: StylelintLinterResult = {
+        ...linterResult,
+        results: freshResults,
+      };
+      const filtered = filterResults(freshLinterResult, plugin);
+      const { results } = filtered;
+      pushOverlay(freshLinterResult, results, applyFull);
+      // No problem left in these files: nothing to report.
+      if (results.length === 0) {
+        rememberScanned(freshResults, applyFull);
+        return;
+      }
+      if (contextsByFile) {
+        // Report each file in a concurrent transform batch through its requesting PluginContext.
+        // Catch per-file errors so one failure does not drop other files' reports.
+        const errorsByFile = reportBatchResults(
+          freshLinterResult,
+          contextsByFile,
+        );
+        rememberScanned(
+          freshResults.filter(
+            (result) => !errorsByFile.has(normalizePath(result.source ?? "")),
+          ),
+          applyFull,
+        );
+        return errorsByFile;
+      }
+      report(filtered, freshLinterResult, formatter, context, adapters?.emit);
+      rememberScanned(freshResults, applyFull);
+    } finally {
+      activeScans -= 1;
+      if (activeScans === 0) {
+        staleTargets.clear();
+      }
     }
-    rememberScanned(linterResult.results, full);
-    report(filtered, linterResult, formatter, context, adapters?.emit);
   };
 
   // With `lintDirtyOnly` off, every transform needs the same full-project scan.
@@ -776,6 +828,7 @@ export function createLinter(
 
   return {
     invalidate: (id) => {
+      markStale(id);
       forgetScannedPath(id);
       if (filter(normalizePath(id))) {
         lintAllPromise = undefined;
@@ -806,7 +859,9 @@ export function createLinter(
     lintAll,
     lintMany,
     remove: (id) => {
+      markStale(id);
       forgetScannedPath(id);
+      lintAllPromise = undefined;
       if (!(overlayManager && adapters?.onOverlayPayload)) {
         return;
       }
@@ -816,6 +871,7 @@ export function createLinter(
       }
     },
     reset: () => {
+      scanEpoch += 1;
       lintAllPromise = undefined;
       scannedFiles.clear();
     },

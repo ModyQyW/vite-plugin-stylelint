@@ -55,6 +55,15 @@ describe("shouldIgnoreModule", () => {
   it("does not ignore normal .css files", () => {
     expect(shouldIgnoreModule("/src/foo.css", include)).toBe(false);
   });
+
+  it("does not treat Windows backslash paths from getWatchFiles as virtual modules", () => {
+    expect(shouldIgnoreModule("C:\\repo\\src\\_partial.scss", include)).toBe(
+      false,
+    );
+    expect(
+      shouldIgnoreModule("C:\\repo\\src\\App.vue?type=style", include),
+    ).toBe(false);
+  });
 });
 
 const baseOptions: SeverityOptions = {

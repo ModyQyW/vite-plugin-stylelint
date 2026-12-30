@@ -593,4 +593,168 @@ export default {
       badCss,
     );
   });
+
+  it("discards stale results when a file is invalidated during an in-flight lint", async () => {
+    const dir = await makeProject({
+      "slow-stylelint.mjs": [
+        'import { readFileSync } from "node:fs";',
+        "let calls = 0;",
+        "export default {",
+        '  formatters: { string: Promise.resolve((results) => results.flatMap((r) => r.warnings.map((w) => w.text)).join("\\n")) },',
+        "  lint: async (options) => {",
+        "    calls += 1;",
+        "    const call = calls;",
+        "    const filePath = Array.isArray(options.files) ? options.files[0] : options.files;",
+        '    const content = readFileSync(filePath, "utf8");',
+        "    if (call === 1) {",
+        "      await new Promise((resolve) => setTimeout(resolve, 60));",
+        "    }",
+        "    return {",
+        '      cwd: options.cwd ?? "",',
+        "      results: [{",
+        "        source: filePath,",
+        "        ignored: false,",
+        "        deprecations: [],",
+        "        invalidOptionWarnings: [],",
+        "        parseErrors: [],",
+        '        warnings: content.includes("bad")',
+        '          ? [{ line: 1, column: 1, severity: "error", rule: "test/stale", text: "bad-" + call }]',
+        "          : [],",
+        "      }],",
+        '      errored: content.includes("bad"),',
+        '      report: "",',
+        "    };",
+        "  },",
+        "};",
+      ].join("\n"),
+      "src/a.css": "a { color: bad; }\n",
+    });
+    const emitted: string[] = [];
+    const payloads: (OverlayPayload | undefined)[] = [];
+    const linter = createLinter(
+      getOptions({
+        cache: false,
+        include: ["src/**/*.css"],
+        stylelintPath: "./slow-stylelint.mjs",
+      }),
+      {
+        emit: ({ formattedText }) => emitted.push(formattedText),
+        onOverlayPayload: (payload) => payloads.push(payload),
+      },
+      dir,
+    );
+    const id = normalizePath(join(dir, "src/a.css"));
+
+    const firstLint = linter.lint(id);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    await writeFile(id, "a { color: bad2; }\n");
+    linter.invalidate(id);
+    await firstLint;
+
+    expect(emitted).toEqual([]);
+    expect(payloads).toEqual([]);
+
+    await linter.lint(id);
+    expect(emitted).toEqual(["bad-2"]);
+    expect(payloads).toHaveLength(1);
+    expect(payloads[0]?.results[0]?.messages[0]?.message).toBe("bad-2");
+  });
+
+  it("discards stale results when a file is invalidated during an in-flight lintAll", async () => {
+    const dir = await makeProject({
+      "slow-stylelint.mjs": [
+        'import { readFileSync } from "node:fs";',
+        'import { fileURLToPath } from "node:url";',
+        "let calls = 0;",
+        "export default {",
+        '  formatters: { string: Promise.resolve((results) => results.flatMap((r) => r.warnings.map((w) => w.text)).join("\\n")) },',
+        "  lint: async (options) => {",
+        "    calls += 1;",
+        "    const call = calls;",
+        '    const fileUrl = new URL("./src/a.css", import.meta.url);',
+        '    const content = readFileSync(fileUrl, "utf8");',
+        "    if (call === 1) {",
+        "      await new Promise((resolve) => setTimeout(resolve, 60));",
+        "    }",
+        "    const absPath = fileURLToPath(fileUrl);",
+        "    return {",
+        '      cwd: options.cwd ?? "",',
+        "      results: [{",
+        "        source: absPath,",
+        "        ignored: false,",
+        "        deprecations: [],",
+        "        invalidOptionWarnings: [],",
+        "        parseErrors: [],",
+        '        warnings: content.includes("bad")',
+        '          ? [{ line: 1, column: 1, severity: "error", rule: "test/stale", text: "scan-" + call }]',
+        "          : [],",
+        "      }],",
+        '      errored: content.includes("bad"),',
+        '      report: "",',
+        "    };",
+        "  },",
+        "};",
+      ].join("\n"),
+      "src/a.css": "a { color: bad; }\n",
+    });
+    const emitted: string[] = [];
+    const payloads: (OverlayPayload | undefined)[] = [];
+    const linter = createLinter(
+      getOptions({
+        cache: false,
+        include: ["src/**/*.css"],
+        lintDirtyOnly: false,
+        stylelintPath: "./slow-stylelint.mjs",
+      }),
+      {
+        emit: ({ formattedText }) => emitted.push(formattedText),
+        onOverlayPayload: (payload) => payloads.push(payload),
+      },
+      dir,
+    );
+    const id = normalizePath(join(dir, "src/a.css"));
+
+    const firstScan = linter.lintAll();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    await writeFile(id, "a { color: bad2; }\n");
+    linter.invalidate(id);
+    await firstScan;
+
+    expect(emitted).toEqual([]);
+    expect(payloads).toEqual([]);
+
+    await linter.lint(id);
+    expect(emitted).toEqual(["scan-2"]);
+  });
+
+  it("clears the cached full scan on remove after deleting a failing file", async () => {
+    const dir = await makeProject({
+      "src/bad.css": "a { color: #zzz; }\n",
+      "src/good.css": "a { color: #fff; }\n",
+    });
+    const linter = createLinter(
+      getOptions({
+        cache: false,
+        config: { rules: { "color-no-invalid-hex": true } },
+        include: ["src/**/*.css"],
+        lintDirtyOnly: false,
+      }),
+      {
+        emit: ({ formattedText, textType }) => {
+          if (textType === "error") {
+            throw new Error(formattedText);
+          }
+        },
+      },
+      dir,
+    );
+    const badId = normalizePath(join(dir, "src/bad.css"));
+    const goodId = normalizePath(join(dir, "src/good.css"));
+
+    await expect(linter.lint(goodId)).rejects.toThrow("color-no-invalid-hex");
+
+    await rm(badId);
+    linter.remove(badId);
+    await expect(linter.lint(goodId)).resolves.toBeUndefined();
+  });
 });
