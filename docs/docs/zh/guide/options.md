@@ -164,7 +164,7 @@ interface CustomOverlayOptions {
 
 环境里没有 DOM 入口时（小程序、SSR、无头测试），运行时不会加载，也就没有遮罩层。如果服务端返回了 HTML 入口，但运行时在宽限期内没有 ping，插件警告一次，之后只打到终端。
 
-面板跟随当前结果。文件不再报告问题后，面板移除该文件。文件被删除后，面板也移除它。
+面板跟随当前结果。文件不再报告问题后，面板移除该文件。文件被删除后，面板也移除它。结果更新时，面板保留当前滚动位置。
 
 运行时使用 Vite 的 WebSocket。关掉 `server.hmr` 或 `server.ws` 时，插件警告一次，并退回 Vite 原生遮罩层或终端输出。
 
@@ -173,6 +173,45 @@ interface CustomOverlayOptions {
 - `{...}`：使用自定义遮罩层，按给定配置定制样式。
 
 这个选项只在 `serve` 下生效。`build` 模式下始终保留原生 `context.error` 的阻塞行为。
+
+#### `customOverlay.position`
+
+- 类型：`"tl" | "tr" | "bl" | "br"`
+- 默认值：`"br"`
+- 引入：v6.3.0
+
+设置遮罩层徽标和面板在视口中的位置。
+
+#### `customOverlay.initialIsOpen`
+
+- 类型：`boolean | "error"`
+- 默认值：`"error"`
+- 引入：v6.3.0
+
+控制面板是否默认展开。设为 `"error"` 时，仅在存在至少一个错误时展开面板。
+
+#### `customOverlay.zIndex`
+
+- 类型：`number`
+- 默认值：`99998`
+- 引入：v6.3.0
+
+设置遮罩层的 CSS `z-index`，避免被高层级界面元素遮挡。
+
+#### `customOverlay.theme`
+
+- 类型：`Partial<Record<ThemeKey, string>>`
+- 引入：v6.3.0
+
+覆盖遮罩层预定义的 CSS 变量。支持以下键名：
+
+- `--vite-plugin-stylelint-bg`
+- `--vite-plugin-stylelint-panel-bg`
+- `--vite-plugin-stylelint-error`
+- `--vite-plugin-stylelint-warning`
+- `--vite-plugin-stylelint-text`
+- `--vite-plugin-stylelint-font-mono`
+- `--vite-plugin-stylelint-radius`
 
 ### `lintOnStart`
 

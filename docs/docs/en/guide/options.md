@@ -164,7 +164,7 @@ The native overlay renders Stylelint's ANSI-colored `string` output verbatim. Co
 
 In an environment without a DOM entry (mini-programs, SSR, headless tests), the runtime does not load, and no overlay appears. If the server returns an HTML entry and the runtime does not ping within the grace window, the plugin warns once. It then prints to the terminal only.
 
-The panel follows the current results. A file that no longer reports a problem leaves the panel. A deleted file also leaves the panel.
+The panel follows the current results. A file that no longer reports a problem leaves the panel. A deleted file also leaves the panel. The panel keeps its scroll position when results update.
 
 The runtime uses Vite's WebSocket. When `server.hmr` or `server.ws` is disabled, the plugin warns once and falls back to Vite's native overlay or terminal output.
 
@@ -173,6 +173,45 @@ The runtime uses Vite's WebSocket. When `server.hmr` or `server.ws` is disabled,
 - `{...}`: use the custom overlay with the given styling.
 
 This option applies under `serve` only. In `build` mode the native `context.error` blocking behavior is always preserved.
+
+#### `customOverlay.position`
+
+- Type: `"tl" | "tr" | "bl" | "br"`
+- Default: `"br"`
+- Since: v6.3.0
+
+Set the viewport corner for the badge and panel.
+
+#### `customOverlay.initialIsOpen`
+
+- Type: `boolean | "error"`
+- Default: `"error"`
+- Since: v6.3.0
+
+Control whether the panel starts open. Use `"error"` to open the panel only when at least one error exists.
+
+#### `customOverlay.zIndex`
+
+- Type: `number`
+- Default: `99998`
+- Since: v6.3.0
+
+Set the CSS `z-index` of the overlay so it renders above high-layer UI elements.
+
+#### `customOverlay.theme`
+
+- Type: `Partial<Record<ThemeKey, string>>`
+- Since: v6.3.0
+
+Override the predefined CSS variables of the overlay. Use these keys:
+
+- `--vite-plugin-stylelint-bg`
+- `--vite-plugin-stylelint-panel-bg`
+- `--vite-plugin-stylelint-error`
+- `--vite-plugin-stylelint-warning`
+- `--vite-plugin-stylelint-text`
+- `--vite-plugin-stylelint-font-mono`
+- `--vite-plugin-stylelint-radius`
 
 ### `lintOnStart`
 

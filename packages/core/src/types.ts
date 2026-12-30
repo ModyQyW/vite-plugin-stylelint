@@ -42,7 +42,7 @@ export interface StylelintPluginOptions
    *
    * In an environment without a DOM entry (mini-programs, SSR, headless tests), the runtime does not load, and no overlay appears. If the server returns an HTML entry and the runtime does not ping within the grace window, the plugin warns once. It then prints to the terminal only.
    *
-   * The panel follows the current results. A file that no longer reports a problem leaves the panel. A deleted file also leaves the panel.
+   * The panel follows the current results. A file that no longer reports a problem leaves the panel. A deleted file also leaves the panel. The panel keeps its scroll position when results update.
    *
    * The runtime uses Vite's WebSocket. When `server.hmr` or `server.ws` is disabled, the plugin warns once and falls back to Vite's native overlay or terminal output.
    *
@@ -58,7 +58,7 @@ export interface StylelintPluginOptions
    *
    * 环境里没有 DOM 入口时（小程序、SSR、无头测试），运行时不会加载，也就没有遮罩层。如果服务端返回了 HTML 入口，但运行时在宽限期内没有 ping，插件警告一次，之后只打到终端。
    *
-   * 面板跟随当前结果。文件不再报告问题后，面板移除该文件。文件被删除后，面板也移除它。
+   * 面板跟随当前结果。文件不再报告问题后，面板移除该文件。文件被删除后，面板也移除它。结果更新时，面板保留当前滚动位置。
    *
    * 运行时使用 Vite 的 WebSocket。关掉 `server.hmr` 或 `server.ws` 时，插件警告一次，并退回 Vite 原生遮罩层或终端输出。
    *
