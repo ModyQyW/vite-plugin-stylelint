@@ -46,25 +46,27 @@ const normalizeConfig = (
 ): Required<Omit<CustomOverlayOptions, "theme">> & {
   theme: CustomOverlayOptions["theme"];
 } => {
-  // `false` / `true` / undefined all normalize to an empty object so downstream
-  // property access is type-safe (only CustomOverlayOptions fields are read).
+  // Normalize `false`, `true`, `undefined`, and `null` to an empty object.
+  // JavaScript callers can pass values that TypeScript types reject.
   const cfg: CustomOverlayOptions =
-    overlayConfig === true ||
-    overlayConfig === false ||
-    overlayConfig === undefined
-      ? {}
-      : overlayConfig;
-  const position = cfg.position ?? "br";
+    overlayConfig && typeof overlayConfig === "object" ? overlayConfig : {};
+  const { initialIsOpen, position, theme, zIndex } = cfg;
   return {
-    // A JavaScript caller can pass a value the types do not allow.
     // The bundle targets ES2020. `Object.hasOwn` is ES2022, so do not use it.
-    position: Object.keys(POSITION_STYLES).includes(position) ? position : "br",
-    initialIsOpen: cfg.initialIsOpen ?? "error",
+    position:
+      typeof position === "string" &&
+      Object.keys(POSITION_STYLES).includes(position)
+        ? position
+        : "br",
+    initialIsOpen:
+      initialIsOpen === true ||
+      initialIsOpen === false ||
+      initialIsOpen === "error"
+        ? initialIsOpen
+        : "error",
     zIndex:
-      typeof cfg.zIndex === "number" && Number.isFinite(cfg.zIndex)
-        ? cfg.zIndex
-        : 99_998,
-    theme: cfg.theme,
+      typeof zIndex === "number" && Number.isFinite(zIndex) ? zIndex : 99_998,
+    theme: theme && typeof theme === "object" ? theme : undefined,
   };
 };
 
@@ -247,6 +249,7 @@ class VitePluginStylelintOverlay extends HTMLElement {
         @media (prefers-reduced-motion: reduce) {
           .panel {
             transition: none;
+            transform: none;
           }
         }
         .file {
@@ -364,6 +367,7 @@ class VitePluginStylelintOverlay extends HTMLElement {
       return;
     }
 
+    const { scrollTop } = panel;
     const html = this.payload.results
       .map((result) => {
         const msgs = result.messages
@@ -388,6 +392,8 @@ class VitePluginStylelintOverlay extends HTMLElement {
       })
       .join("");
     panel.innerHTML = html;
+    // Replacing `innerHTML` resets `scrollTop`. Restore the reader's position.
+    panel.scrollTop = scrollTop;
   }
 }
 

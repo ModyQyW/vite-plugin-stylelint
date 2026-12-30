@@ -207,4 +207,84 @@ describe("overlay runtime", () => {
     expect(panel?.querySelector(".loc")).toBeNull();
     expect(panel?.textContent).toContain("Unexpected option value");
   });
+
+  it("keeps panel scroll position across payload updates", () => {
+    inject({ overlayConfig: { initialIsOpen: true } });
+    const overlay = getOverlay();
+    expect(overlay).not.toBeNull();
+    if (!overlay) {
+      return;
+    }
+    const messages = Array.from({ length: 50 }, (_, index) => ({
+      severity: "error" as const,
+      message: `message ${index}`,
+    }));
+    overlay.setPayload(makePayload(messages));
+    const panel = overlay.shadowRoot?.querySelector(
+      ".panel",
+    ) as HTMLDivElement | null;
+    if (!panel) {
+      throw new Error("overlay panel is missing");
+    }
+    let proto = Object.getPrototypeOf(panel) as object | null;
+    let htmlDescriptor: PropertyDescriptor | undefined;
+    while (proto) {
+      htmlDescriptor = Object.getOwnPropertyDescriptor(proto, "innerHTML");
+      if (htmlDescriptor) {
+        break;
+      }
+      proto = Object.getPrototypeOf(proto) as object | null;
+    }
+    const getHtml = htmlDescriptor?.get;
+    const setHtml = htmlDescriptor?.set;
+    if (!(getHtml && setHtml)) {
+      throw new Error("overlay panel has no innerHTML accessor");
+    }
+    // Browsers reset scrollTop when innerHTML replaces the content.
+    Object.defineProperty(panel, "innerHTML", {
+      configurable: true,
+      get: () => getHtml.call(panel),
+      set: (value: string) => {
+        setHtml.call(panel, value);
+        panel.scrollTop = 0;
+      },
+    });
+    panel.scrollTop = 120;
+
+    overlay.setPayload(makePayload(messages.slice(0, 40)));
+
+    expect(panel.scrollTop).toBe(120);
+  });
+
+  it("falls back for null and invalid runtime configs", () => {
+    expect(() => inject({ overlayConfig: null as never })).not.toThrow();
+    const nullOverlay = getOverlay();
+    nullOverlay?.setPayload(makePayload([{ severity: "error", message: "e" }]));
+    expect(
+      nullOverlay?.shadowRoot
+        ?.querySelector(".panel")
+        ?.classList.contains("open"),
+    ).toBe(true);
+
+    document.body.innerHTML = "";
+    expect(() =>
+      inject({
+        overlayConfig: {
+          initialIsOpen: "always",
+          position: "invalid",
+          theme: "invalid",
+          zIndex: Number.NaN,
+        } as never,
+      }),
+    ).not.toThrow();
+    const invalidOverlay = getOverlay();
+    invalidOverlay?.setPayload(
+      makePayload([{ severity: "error", message: "e" }]),
+    );
+    expect(
+      invalidOverlay?.shadowRoot
+        ?.querySelector(".panel")
+        ?.classList.contains("open"),
+    ).toBe(true);
+  });
 });
