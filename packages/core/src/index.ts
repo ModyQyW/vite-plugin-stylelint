@@ -584,6 +584,7 @@ export default function StylelintPlugin(
 
 export type {
   CustomOverlayOptions,
+  FilterPattern,
   StylelintPluginOptions,
   StylelintPluginUserOptions,
   ThemeKey,
