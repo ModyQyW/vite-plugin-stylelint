@@ -343,21 +343,50 @@ export const buildOverlayPayload = (
   results: StylelintLinterResult["results"],
   options: SeverityOptions,
 ): OverlayPayload => {
-  const errorSeverity = options.emitErrorAsWarning ? "warning" : "error";
-  const warningSeverity = options.emitWarningAsError ? "error" : "warning";
+  const errorSeverity: "error" | "warning" = options.emitErrorAsWarning
+    ? "warning"
+    : "error";
+  const warningSeverity: "error" | "warning" = options.emitWarningAsError
+    ? "error"
+    : "warning";
   return {
     results: results.map((result) => ({
       filePath: result.source ?? "",
-      messages: result.warnings.map((warning) => ({
-        line: warning.line,
-        column: warning.column,
-        severity:
-          warning.severity === STYLELINT_SEVERITY.ERROR
-            ? errorSeverity
-            : warningSeverity,
-        ruleId: warning.rule,
-        message: warning.text,
-      })),
+      messages: [
+        ...result.warnings.map((warning) => ({
+          line: warning.line,
+          column: warning.column,
+          severity:
+            warning.severity === STYLELINT_SEVERITY.ERROR
+              ? errorSeverity
+              : warningSeverity,
+          ruleId: warning.rule,
+          message: warning.text,
+        })),
+        ...result.parseErrors.map((error) => ({
+          line: error.line ?? 0,
+          column: error.column ?? 0,
+          severity: errorSeverity,
+          ruleId: "parseError",
+          message: error.text,
+        })),
+        ...result.invalidOptionWarnings.map((warning) => ({
+          line: 0,
+          column: 0,
+          severity: errorSeverity,
+          ruleId: "invalidOption",
+          message: warning.text,
+        })),
+        ...result.deprecations.map((deprecation) => ({
+          line: 0,
+          column: 0,
+          severity: "warning" as const,
+          ruleId: "deprecation",
+          message: deprecation.reference
+            ? `${deprecation.text} (${deprecation.reference})`
+            : deprecation.text,
+        })),
+      ],
     })),
   };
 };

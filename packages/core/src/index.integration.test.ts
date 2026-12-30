@@ -994,4 +994,73 @@ describe("custom overlay", () => {
       payload.results.map((result) => normalizePath(result.filePath)),
     ).toEqual([fileB]);
   });
+
+  it("prefixes the runtime import with Vite base and serves it over HTTP", async () => {
+    const dir = await makeProject({
+      "index.html": "<!doctype html><html><head></head><body></body></html>",
+    });
+    const server = await createServer({
+      base: "/sub/",
+      configFile: false,
+      logLevel: "silent",
+      plugins: [
+        StylelintPlugin({
+          cache: false,
+          customOverlay: true,
+          test: true,
+        }),
+      ],
+      root: dir,
+      server: { port: 0 },
+    });
+    onTestFinished(() => server.close());
+    await server.listen();
+    const address = server.httpServer?.address();
+    if (!address || typeof address === "string") {
+      throw new Error("Server did not bind a TCP port");
+    }
+    const html = await (
+      await fetch(`http://localhost:${address.port}/sub/`)
+    ).text();
+    expect(html).toContain("/sub/@vite-plugin-stylelint-runtime");
+    const runtimeResponse = await fetch(
+      `http://localhost:${address.port}/sub/@vite-plugin-stylelint-runtime`,
+    );
+    expect(runtimeResponse.status).toBe(200);
+    expect(await runtimeResponse.text()).toContain(
+      "vite-plugin-stylelint-overlay",
+    );
+  });
+
+  it("shows invalidOptionWarnings in the custom overlay payload", async () => {
+    const root = await makeProject({ "src/a.css": "a { color: #fff; }\n" });
+    const plugin = StylelintPlugin({
+      ...overlayOptions,
+      config: { rules: { "color-no-invalid-hex": "bogus" } },
+      lintOnStart: true,
+    }) as unknown as CallablePlugin;
+    plugin.configResolved?.({
+      base: "/",
+      command: "serve",
+      logger: createLogger("silent"),
+      root,
+    });
+    const { handlers, sent, server } = fakeServer();
+    plugin.configureServer?.(server);
+    handlers.get(WS_RUNTIME_LOADED_EVENT)?.();
+    await plugin.buildStart?.();
+
+    expect(sent).toHaveLength(1);
+    const payload = sent[0]?.payload as {
+      results: Array<{
+        messages: Array<{ message: string; ruleId: string | null }>;
+      }>;
+    };
+    expect(payload.results[0]?.messages).toEqual([
+      expect.objectContaining({
+        ruleId: "invalidOption",
+        message: expect.stringMatching(INVALID_OPTION_ERROR),
+      }),
+    ]);
+  });
 });

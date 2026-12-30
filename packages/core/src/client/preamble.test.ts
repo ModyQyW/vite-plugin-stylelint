@@ -22,4 +22,19 @@ describe("composePreambleCode", () => {
     expect(code).not.toContain("</script>");
     expect(code).toContain("\\u003c/script>");
   });
+
+  it("prefixes the runtime import with non-root base paths", () => {
+    expect(
+      composePreambleCode({ base: "/sub/", overlayConfig: true }),
+    ).toContain(`import { inject } from "/sub${RUNTIME_CLIENT_RUNTIME_PATH}"`);
+    expect(
+      composePreambleCode({ base: "/sub", overlayConfig: true }),
+    ).toContain(`import { inject } from "/sub${RUNTIME_CLIENT_RUNTIME_PATH}"`);
+    expect(composePreambleCode({ base: "/", overlayConfig: true })).toContain(
+      `import { inject } from "${RUNTIME_CLIENT_RUNTIME_PATH}"`,
+    );
+    expect(composePreambleCode({ base: "./", overlayConfig: true })).toContain(
+      `import { inject } from "${RUNTIME_CLIENT_RUNTIME_PATH}"`,
+    );
+  });
 });

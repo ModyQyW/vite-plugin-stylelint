@@ -127,6 +127,8 @@ export default function StylelintPlugin(
   let devServerRef: Vite.ViteDevServer | undefined;
   // Captured in configResolved; the custom overlay only applies in serve.
   let command: "serve" | "build" | undefined;
+  // Captured in configResolved; prefixes the virtual runtime import path.
+  let resolvedBase = "/";
   // Captured in configResolved; include/exclude and Stylelint resolve against it.
   let resolvedRoot: string | undefined;
   // The `transform` hook filter. Vite and Rolldown read it after
@@ -363,6 +365,7 @@ export default function StylelintPlugin(
       // Resolve the logger and command early so hooks can use them. Vite 8's
       // Environment type has no `command` field; capture it from the config.
       ({ logger, command } = config);
+      resolvedBase = config.base || "/";
       isWatchMode = Boolean(config.build?.watch);
       // include/exclude and the Stylelint `cwd` resolve against the Vite root.
       resolvedRoot = config.root;
@@ -484,6 +487,7 @@ export default function StylelintPlugin(
           tag: "script",
           attrs: { type: "module" },
           children: composePreambleCode({
+            base: resolvedBase,
             overlayConfig: options.customOverlay,
           }),
         },

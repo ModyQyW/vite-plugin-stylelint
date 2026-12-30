@@ -105,4 +105,106 @@ describe("overlay runtime", () => {
     );
     expect(panel.classList.contains("open")).toBe(true);
   });
+
+  it("ignores badge clicks with zero problems so later errors still auto-open", () => {
+    inject({ overlayConfig: { initialIsOpen: "error" } });
+    const overlay = getOverlay();
+    expect(overlay).not.toBeNull();
+    if (!overlay) {
+      return;
+    }
+
+    const badge = overlay.shadowRoot?.querySelector(
+      ".badge",
+    ) as HTMLButtonElement | null;
+    const panel = overlay.shadowRoot?.querySelector(".panel");
+    expect(badge?.disabled).toBe(true);
+    badge?.dispatchEvent(new Event("click"));
+
+    overlay.setPayload(makePayload([{ severity: "error", message: "broken" }]));
+    expect(badge?.disabled).toBe(false);
+    expect(panel?.classList.contains("open")).toBe(true);
+  });
+
+  it("applies only valid string theme vars without interpolating into style", () => {
+    inject({
+      overlayConfig: {
+        theme: {
+          "--vite-plugin-stylelint-bg": undefined,
+          "--vite-plugin-stylelint-error": "</style><script>alert(1)</script>",
+          "--vite-plugin-stylelint-text": "#eeeeee",
+        },
+      },
+    });
+    const overlay = getOverlay();
+    expect(overlay).not.toBeNull();
+    if (!overlay) {
+      return;
+    }
+
+    const style = overlay.shadowRoot?.querySelector("style");
+    const root = overlay.shadowRoot?.querySelector(
+      ".root",
+    ) as HTMLDivElement | null;
+    expect(style?.textContent).not.toContain("undefined");
+    expect(style?.textContent).not.toContain("<script>");
+    expect(root?.style.getPropertyValue("--vite-plugin-stylelint-bg")).toBe("");
+    expect(root?.style.getPropertyValue("--vite-plugin-stylelint-text")).toBe(
+      "#eeeeee",
+    );
+    expect(overlay.shadowRoot?.querySelector("script")).toBeNull();
+  });
+
+  it("closes an open panel on Escape and cleans up the keydown listener", () => {
+    inject({ overlayConfig: { initialIsOpen: "error" } });
+    const overlay = getOverlay();
+    expect(overlay).not.toBeNull();
+    if (!overlay) {
+      return;
+    }
+
+    overlay.setPayload(makePayload([{ severity: "error", message: "broken" }]));
+    const panel = overlay.shadowRoot?.querySelector(".panel");
+    expect(panel?.classList.contains("open")).toBe(true);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(panel?.classList.contains("open")).toBe(false);
+
+    // Re-open, disconnect, and confirm Escape no longer toggles the panel.
+    const badge = overlay.shadowRoot?.querySelector(".badge");
+    badge?.dispatchEvent(new Event("click"));
+    expect(panel?.classList.contains("open")).toBe(true);
+    overlay.remove();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(panel?.classList.contains("open")).toBe(true);
+  });
+
+  it("omits .loc for messages with line <= 0", () => {
+    inject({ overlayConfig: { initialIsOpen: true } });
+    const overlay = getOverlay();
+    expect(overlay).not.toBeNull();
+    if (!overlay) {
+      return;
+    }
+
+    overlay.setPayload({
+      results: [
+        {
+          filePath: "/src/a.css",
+          messages: [
+            {
+              line: 0,
+              column: 0,
+              severity: "error",
+              ruleId: "invalidOption",
+              message: "Unexpected option value",
+            },
+          ],
+        },
+      ],
+    });
+    const panel = overlay.shadowRoot?.querySelector(".panel");
+    expect(panel?.querySelector(".loc")).toBeNull();
+    expect(panel?.textContent).toContain("Unexpected option value");
+  });
 });

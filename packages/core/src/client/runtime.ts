@@ -79,7 +79,13 @@ class VitePluginStylelintOverlay extends HTMLElement {
   private readonly shadow: ShadowRoot;
   private payload: OverlayPayload | undefined;
   private isOpen = false;
+  private userToggled = false;
   private config = normalizeConfig(false);
+  private readonly onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && this.isOpen && this.totalProblems > 0) {
+      this.toggle();
+    }
+  };
 
   constructor() {
     super();
@@ -92,7 +98,12 @@ class VitePluginStylelintOverlay extends HTMLElement {
   }
 
   connectedCallback() {
+    window.addEventListener("keydown", this.onKeyDown);
     this.renderShell();
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener("keydown", this.onKeyDown);
   }
 
   private get hasError(): boolean {
@@ -116,6 +127,11 @@ class VitePluginStylelintOverlay extends HTMLElement {
       }
     }
     return { errors, warnings };
+  }
+
+  private get totalProblems(): number {
+    const { errors, warnings } = this.totalCount;
+    return errors + warnings;
   }
 
   private resolveOpenState(): boolean {
@@ -143,9 +159,10 @@ class VitePluginStylelintOverlay extends HTMLElement {
     }
   }
 
-  private userToggled = false;
-
   private toggle() {
+    if (this.totalProblems === 0) {
+      return;
+    }
     this.userToggled = true;
     this.isOpen = !this.isOpen;
     this.renderBody();
@@ -153,8 +170,7 @@ class VitePluginStylelintOverlay extends HTMLElement {
 
   private renderShell() {
     const { position, zIndex, theme } = this.config;
-    const themeVars = { ...DEFAULT_THEME, ...theme };
-    const themeDecls = Object.entries(themeVars)
+    const defaultThemeDecls = Object.entries(DEFAULT_THEME)
       .map(([k, v]) => `${k}:${v};`)
       .join("");
     const pos = POSITION_STYLES[position];
@@ -163,11 +179,13 @@ class VitePluginStylelintOverlay extends HTMLElement {
       <style>
         :host {
           all: initial;
-          ${themeDecls}
+          ${defaultThemeDecls}
           display: block;
           position: fixed;
           ${pos.host}
           z-index: ${zIndex};
+        }
+        .root {
           font-family: var(--vite-plugin-stylelint-font-mono);
           color: var(--vite-plugin-stylelint-text);
         }
@@ -188,6 +206,13 @@ class VitePluginStylelintOverlay extends HTMLElement {
           font-size: 13px;
           line-height: 1;
           box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+        }
+        .badge:disabled {
+          cursor: default;
+        }
+        .badge:focus-visible {
+          outline: 2px solid var(--vite-plugin-stylelint-text);
+          outline-offset: 2px;
         }
         .badge .dot {
           width: 8px;
@@ -219,6 +244,11 @@ class VitePluginStylelintOverlay extends HTMLElement {
           transform: translateY(0);
           pointer-events: auto;
         }
+        @media (prefers-reduced-motion: reduce) {
+          .panel {
+            transition: none;
+          }
+        }
         .file {
           padding: 10px 16px;
           border-bottom: 1px solid rgba(255,255,255,0.08);
@@ -234,7 +264,8 @@ class VitePluginStylelintOverlay extends HTMLElement {
         }
         .msg {
           display: flex;
-          gap: 10px;
+          flex-wrap: wrap;
+          gap: 4px 10px;
           padding: 3px 0;
           font-size: 13px;
           line-height: 1.5;
@@ -250,27 +281,41 @@ class VitePluginStylelintOverlay extends HTMLElement {
         .msg .sev.warning { color: var(--vite-plugin-stylelint-warning); }
         .msg .loc {
           flex: 0 0 auto;
-          opacity: 0.6;
+          opacity: 0.75;
         }
         .msg .text {
           flex: 1 1 auto;
+          min-width: 0;
+          overflow-wrap: anywhere;
         }
         .msg .rule {
-          opacity: 0.55;
+          opacity: 0.72;
           font-style: italic;
         }
         .empty {
           padding: 16px;
-          opacity: 0.6;
+          opacity: 0.75;
           font-size: 13px;
         }
       </style>
-      <button type="button" class="badge" part="badge" aria-controls="panel" aria-expanded="false">
-        <span class="dot"></span>
-        <span class="label">Stylelint</span>
-      </button>
-      <div class="panel" part="panel" id="panel"></div>
+      <div class="root">
+        <button type="button" class="badge" part="badge" aria-controls="panel" aria-expanded="false" disabled>
+          <span class="dot"></span>
+          <span class="label">Stylelint</span>
+        </button>
+        <div class="panel" part="panel" id="panel"></div>
+      </div>
     `;
+
+    const root = this.shadow.querySelector(".root") as HTMLDivElement;
+    if (theme && typeof theme === "object") {
+      const allowedKeys = Object.keys(DEFAULT_THEME);
+      for (const [key, value] of Object.entries(theme)) {
+        if (allowedKeys.includes(key) && typeof value === "string") {
+          root.style.setProperty(key, value);
+        }
+      }
+    }
 
     const badge = this.shadow.querySelector(".badge") as HTMLButtonElement;
     badge.addEventListener("click", () => this.toggle());
@@ -306,6 +351,7 @@ class VitePluginStylelintOverlay extends HTMLElement {
     }
 
     const total = errors + warnings;
+    badge.disabled = total === 0;
     // biome-ignore lint/suspicious/noUnnecessaryConditions: the rule treats a class field initialised to `false` as a constant.
     const expanded = this.isOpen && total > 0;
     panel.classList.toggle("open", expanded);
@@ -323,9 +369,13 @@ class VitePluginStylelintOverlay extends HTMLElement {
         const msgs = result.messages
           .map((m) => {
             const sev = m.severity === "error" ? "error" : "warning";
+            const loc =
+              m.line > 0
+                ? `<span class="loc">${m.line}:${m.column}</span>`
+                : "";
             return `<div class="msg">
               <span class="sev ${sev}">${m.severity}</span>
-              <span class="loc">${m.line}:${m.column}</span>
+              ${loc}
               <span class="text">${escapeHtml(m.message)}</span>
               ${m.ruleId ? `<span class="rule">${escapeHtml(m.ruleId)}</span>` : ""}
             </div>`;

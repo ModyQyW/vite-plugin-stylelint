@@ -332,6 +332,58 @@ describe("buildOverlayPayload", () => {
     });
     expect(payload.results[0].filePath).toBe("/src/a.css");
   });
+
+  it("includes parseErrors, invalidOptionWarnings, and deprecations", () => {
+    const parseError = {
+      line: 3,
+      column: 7,
+      text: "Unexpected token",
+      stylelintType: "parseError",
+    } as unknown as StylelintLinterResult["results"][number]["parseErrors"][number];
+    const results = [
+      makeResult({
+        source: "/src/a.css",
+        parseErrors: [parseError],
+        invalidOptionWarnings: [{ text: "Unexpected option value" }],
+        deprecations: [{ text: "Old rule", reference: "https://example.com" }],
+      }),
+    ];
+    const payload = buildOverlayPayload(results, {
+      ...baseOptions,
+      emitWarningAsError: true,
+    });
+    expect(payload.results[0].messages).toEqual([
+      {
+        line: 3,
+        column: 7,
+        severity: "error",
+        ruleId: "parseError",
+        message: "Unexpected token",
+      },
+      {
+        line: 0,
+        column: 0,
+        severity: "error",
+        ruleId: "invalidOption",
+        message: "Unexpected option value",
+      },
+      {
+        line: 0,
+        column: 0,
+        severity: "warning",
+        ruleId: "deprecation",
+        message: "Old rule (https://example.com)",
+      },
+    ]);
+
+    const flipped = buildOverlayPayload(results, {
+      ...baseOptions,
+      emitErrorAsWarning: true,
+    });
+    expect(
+      flipped.results[0].messages.map((message) => message.severity),
+    ).toEqual(["warning", "warning", "warning"]);
+  });
 });
 
 describe("OverlayManager", () => {
